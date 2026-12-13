@@ -1,0 +1,326 @@
+<view class="app">
+  <view class="header" style="padding-top:{{top}}px">
+    <view class="toolbar" style="height:{{barHeight}}px">
+      <block wx:if="{{tab==='home' && !sub}}">
+        <view class="navLeft navAction" aria-label="我的收藏" bindtap="section" data-id="favorites"><image class="toolIcon" src="/assets/heart.png"/></view>
+        <image class="logo" src="/assets/logo.png" mode="aspectFit" aria-label="LYMÉA PROFESSIONAL"/>
+        <view wx:if="{{preview}}" class="navRight navAction" aria-label="历史清单" bindtap="section" data-id="history"><image class="toolIcon" src="/assets/receipt.png"/></view>
+      </block>
+      <block wx:else>
+        <view class="navLeft navAction" aria-label="返回" bindtap="back"><image class="toolIcon" src="/assets/back.png"/></view>
+        <view class="pageTitle">{{title}}</view>
+      </block>
+    </view>
+    <view class="warning" wx:if="{{storageIssue}}">本机存储不可用，退出前请复制清单</view>
+    <view wx:if="{{!sub && (tab==='home'||tab==='category')}}" class="searchBox" data-id="search" bindtap="section">
+      <image class="searchIcon" src="/assets/search.png"/>
+      <view class="grow">搜索商品、货号、色号或规格</view>
+      <view class="searchBtn">搜索</view>
+    </view>
+    <view wx:if="{{sub==='search'}}" class="searchBox">
+      <image class="searchIcon" src="/assets/search.png"/>
+      <input class="grow searchInput" placeholder="商品名、货号或色号" confirm-type="search" value="{{query}}" bindinput="typing" maxlength="60" focus="{{true}}" />
+      <view wx:if="{{query}}" class="clearQuery" aria-label="清空搜索" bindtap="keyword"><image src="/assets/close.png" class="smallIcon"/></view>
+      <view class="searchBtn" bindtap="back">取消</view>
+    </view>
+  </view>
+
+  <!-- 首页 / 收藏 / 搜索共用商品卡片 -->
+  <scroll-view class="main" scroll-y="{{true}}" wx:if="{{(tab==='home' && !sub) || sub==='favorites' || sub==='search' || sub==='all'}}">
+    <block wx:if="{{!sub}}">
+      <view class="hero" wx:if="{{slides.length}}">
+        <swiper class="swiper" circular="{{slides.length>1}}" current="{{slide}}" duration="320" bindchange="slideChange">
+          <swiper-item wx:for="{{slides}}" wx:key="id">
+            <view class="poster" bindtap="product" data-id="{{item.id}}">
+              <image class="posterPic" mode="aspectFill" src="/assets/{{item.image}}.jpg" />
+              <view class="copy">
+                <view class="heroLabel">{{item.en}}</view>
+                <view class="heroTitle">{{item.title}}</view>
+                <view class="heroDesc">{{item.sub}}</view>
+                <view class="heroAction">{{item.action}}<image class="heroArrow" src="/assets/arrow.png"/></view>
+              </view>
+            </view>
+          </swiper-item>
+        </swiper>
+        <view class="dots" wx:if="{{slides.length>1}}">
+          <view class="dotArea" wx:for="{{slides}}" wx:key="id" bindtap="slideTo" data-index="{{index}}" aria-label="{{item.title}}">
+            <view class="dot {{index===slide?'currentDot':''}}"></view>
+          </view>
+        </view>
+      </view>
+      <view class="categories">
+        <view class="zoneCard" wx:for="{{categories}}" wx:key="id" data-id="{{item.id}}" bindtap="categoryTap" aria-label="进入{{item.name}}">
+          <image class="zoneImage" src="/assets/zone-{{item.id}}.jpg" mode="aspectFill"/>
+          <view class="zoneText">
+            <view class="zoneTitle">{{item.name}}<image class="zoneArrow" src="/assets/next.png"/></view>
+            <view class="zoneHint">{{item.tagline}}</view>
+          </view>
+        </view>
+      </view>
+      <view class="line"></view>
+      <view class="heading">
+        <view class="headingTitle">{{cards.length?'精选推荐':'商品目录'}}</view>
+        <view class="link" bindtap="section" data-id="all">全部商品<image class="chev" src="/assets/next.png"/></view>
+      </view>
+    </block>
+    <block wx:elif="{{sub==='search'}}">
+      <view wx:if="{{!query}}" class="sug">
+        <view class="headingTitle">常用搜索</view>
+        <view class="words"><view class="word" wx:for="{{words}}" wx:key="*this" data-word="{{item}}" bindtap="keyword">{{item}}</view></view>
+      </view>
+      <view wx:elif="{{cards.length}}" class="heading"><view class="headingTitle">搜索结果</view><text class="noteText">{{cards.length}} 款商品</text></view>
+      <view wx:else class="empty">
+        <image class="emptyIcon" src="/assets/search.png"/><view class="emptyTitle">没有找到相关商品</view>
+        <view class="noteText">试试商品名、货号、色号或容量</view>
+        <view class="btn mini" bindtap="keyword">重新搜索</view>
+      </view>
+    </block>
+    <view wx:elif="{{sub==='all'}}" class="heading"><view class="headingTitle">共 {{cards.length}} 款</view><view class="link" bindtap="nav" data-id="category">按专区选购<image class="chev" src="/assets/next.png"/></view></view>
+    <view wx:elif="{{!cards.length}}" class="empty">
+      <image class="emptyIcon" src="/assets/heart.png"/><view class="emptyTitle">还没有收藏商品</view>
+      <view class="noteText">点商品右上角的爱心，下次补货更方便</view>
+      <view class="btn mini" data-id="category" bindtap="nav">去选品</view>
+    </view>
+    <view wx:else class="heading"><view class="headingTitle">已收藏 {{cards.length}} 款</view></view>
+    <view class="grid">
+      <view wx:for="{{cards}}" wx:key="id" class="card" data-id="{{item.id}}" bindtap="product">
+        <view class="thumb">
+          <image class="thumbPic {{item.soldOut?'dimmed':''}}" src="/assets/p{{item.pic}}.jpg" mode="aspectFit"/>
+          <view class="fav" aria-label="{{item.liked?'取消收藏':'收藏'}}{{item.name}}" data-id="{{item.id}}" catchtap="like">
+            <image class="heart" src="/assets/{{item.liked?'heart-on':'heart'}}.png"/>
+          </view>
+        </view>
+        <view class="cardText">
+          <view class="cardName">{{item.name}}</view>
+          <view class="skuText" wx:if="{{item.sku && sub}}">货号 {{item.sku}}</view>
+          <view class="meta">{{item.size}}{{item.label?'  ·  '+item.label:''}}</view>
+          <view class="between">
+            <view class="grow">
+              <text class="price {{item.quoted?'ask':''}} {{item.soldOut?'unavailable':''}}">{{item.priceText}}</text>
+              <view wx:if="{{item.mixed}}" class="smallText">部分规格询价</view>
+            </view>
+            <view wx:if="{{!item.soldOut}}" class="plus"><image src="/assets/plus.png" class="plusPic"/></view>
+          </view>
+        </view>
+      </view>
+    </view>
+    <view wx:if="{{cards.length}}" class="footnote">图片为示意图，规格及价格以商家确认为准</view>
+  </scroll-view>
+
+  <!-- 顶部为四个专区，下方左侧为专区内的小类，右侧按小类展示商品 -->
+  <block wx:elif="{{!sub && tab==='category'}}">
+    <view class="zoneNav">
+      <view wx:for="{{categories}}" wx:key="id" class="zoneTab {{category===item.id?'activeZone':''}}" data-id="{{item.id}}" bindtap="categoryTap" aria-label="{{item.name}}{{category===item.id?'，当前专区':''}}">{{item.name}}</view>
+    </view>
+    <view class="main split">
+      <scroll-view class="rail" scroll-y="{{true}}" scroll-top="{{railTop}}">
+        <view class="railItem {{group==='all'?'activeRail':''}}" bindtap="groupTap" data-id="all">全部</view>
+        <view wx:for="{{groups}}" wx:key="id" class="railItem {{group===item.id?'activeRail':''}}" bindtap="groupTap" data-id="{{item.id}}">{{item.name}}</view>
+      </scroll-view>
+      <scroll-view class="productRows" scroll-y="{{true}}" scroll-top="{{catTop}}">
+        <view wx:for="{{shelves}}" wx:for-item="shelf" wx:key="id" class="shelf">
+          <view class="listTitle"><view class="headingTitle">{{shelf.name}}</view><text class="noteText">{{shelf.products.length}} 款</text></view>
+          <view class="entry" wx:for="{{shelf.products}}" wx:key="id" data-id="{{item.id}}" bindtap="product">
+            <image class="entryPic {{item.soldOut?'dimmed':''}}" mode="aspectFill" src="/assets/p{{item.pic}}.jpg"/>
+            <view class="grow">
+              <view class="cardName">{{item.name}}</view>
+              <view class="meta">{{item.size}}{{item.label?' · '+item.label:''}}</view>
+              <view class="between">
+                <view class="grow">
+                  <text class="price {{item.quoted?'ask':''}} {{item.soldOut?'unavailable':''}}">{{item.priceText}}</text>
+                  <view wx:if="{{item.mixed}}" class="smallText">部分规格询价</view>
+                </view>
+                <view wx:if="{{!item.soldOut}}" class="tinyBtn">{{item.swatch?'选色号':(item.label?'选规格':'选购')}}</view>
+              </view>
+            </view>
+          </view>
+        </view>
+        <view wx:if="{{shelves.length}}" class="footnote">图片为示意图，规格及价格以商家确认为准</view>
+        <view wx:else class="empty"><image class="emptyIcon" src="/assets/bag.png"/><view class="emptyTitle">本区暂未上架商品</view><view class="noteText">可切换到其他专区选购</view></view>
+      </scroll-view>
+    </view>
+  </block>
+  <block wx:elif="{{!sub && tab==='cart'}}">
+    <scroll-view class="main soft" scroll-y="{{true}}">
+      <block wx:if="{{cart.lines.length}}">
+        <view class="heading">
+          <view class="caption">共 {{cart.lines.length}} 种规格 · {{cart.count}} 件</view>
+          <view class="link" bindtap="remove"><image class="miniIcon" src="/assets/bin.png"/>清空购物车</view>
+        </view>
+        <view class="cartList">
+          <view wx:for="{{cart.lines}}" wx:key="key" class="cartRow">
+            <view class="tickArea" aria-label="勾选{{item.name}}" data-i="{{index}}" bindtap="cartToggle"><view class="tick {{item.selected?'checked':''}}"><image wx:if="{{item.selected}}" src="/assets/check.png" class="checkIcon"/></view></view>
+            <image mode="aspectFill" class="cartPic" src="/assets/p{{item.pic}}.jpg" data-id="{{item.id}}" bindtap="product"/>
+            <view class="grow">
+              <view class="between"><view class="cardName">{{item.name}}</view><view class="trash" aria-label="移除" data-i="{{index}}" bindtap="remove"><image class="miniIcon" src="/assets/close.png"/></view></view>
+              <view class="skuText" wx:if="{{item.sku}}">货号 {{item.sku}}</view>
+              <view class="optLabel"><view wx:if="{{item.color}}" class="chipColor" style="background:{{item.color}}"></view>{{item.option?item.option+' · ':''}}{{item.size}}</view>
+              <view class="between cartNumbers">
+                <view class="cartPrice">{{item.lineText}}</view>
+                <view class="stepper">
+                  <view class="step {{item.n===1?'muted':''}}" aria-label="减少" bindtap="cartQty" data-step="-1" data-i="{{index}}"><image class="stepIcon" src="/assets/minus.png"/></view>
+                  <input class="qty" aria-label="数量" type="number" maxlength="3" data-i="{{index}}" value="{{item.n}}" bindinput="cartQty" bindblur="normalizeCart"/>
+                  <view class="step" aria-label="增加" bindtap="cartQty" data-step="1" data-i="{{index}}"><image class="stepIcon" src="/assets/plus-dark.png"/></view>
+                </view>
+              </view>
+            </view>
+          </view>
+        </view>
+        <view class="memo"><view class="caption">清单备注</view>
+          <input class="noteInput" value="{{remark}}" maxlength="100" placeholder="选填，例如希望按整箱报价" bindinput="note"/>
+        </view>
+        <view class="footnote">生成清单后发给商家，确认库存、价格和运费</view>
+      </block>
+      <view wx:else class="empty">
+        <image class="emptyIcon" src="/assets/cart.png"/><view class="emptyTitle">购物车还是空的</view>
+        <view class="noteText">选好需要的色号、规格和数量，就能生成清单</view>
+        <view class="btn mini" bindtap="nav" data-id="category">去选品</view>
+      </view>
+    </scroll-view>
+    <view class="summaryBar" wx:if="{{cart.lines.length}}">
+      <view class="all" bindtap="toggleAll"><view class="tick {{cart.all?'checked':''}}"><image wx:if="{{cart.all}}" class="checkIcon" src="/assets/check.png"/></view>全选</view>
+      <view class="totalText">
+        <view class="caption">{{cart.unknown?(cart.sum?'已标价小计':''):'参考合计'}} <text class="cartPrice">{{cart.priceText}}</text></view>
+        <view class="smallText">已选 {{cart.qty}} 件{{cart.unknown?' · '+cart.unknown+' 项询价':''}}</view>
+      </view>
+      <view class="btn checkout {{cart.qty?'':'inactive'}}" bindtap="checkout">生成清单</view>
+    </view>
+  </block>
+  <scroll-view class="main soft" scroll-y="{{true}}" wx:elif="{{!sub && tab==='me'}}">
+    <view class="profile">
+      <image class="profileLogo" src="/assets/logo.png" mode="aspectFit"/>
+      <view class="profileTitle">我的选品</view>
+      <view class="stats">
+        <view class="stat" bindtap="section" data-id="favorites"><view class="count">{{favs.length}}</view>我的收藏</view>
+        <view class="divider"></view>
+        <view class="stat" bindtap="nav" data-id="cart"><view class="count">{{cart.count}}</view>购物车</view>
+        <view class="divider"></view>
+        <view class="stat" bindtap="section" data-id="history"><view class="count">{{history.length}}</view>历史清单</view>
+      </view>
+    </view>
+    <view class="menu">
+      <view class="menuRow" bindtap="section" data-id="favorites"><image class="menuIcon" src="/assets/heart.png"/><text class="grow">我的收藏</text><image class="chev" src="/assets/next.png"/></view>
+      <view class="menuRow" bindtap="section" data-id="history"><image class="menuIcon" src="/assets/history.png"/><text class="grow">历史清单</text><text class="noteText">查看与再选</text><image class="chev" src="/assets/next.png"/></view>
+      <view class="menuRow" bindtap="section" data-id="help"><image class="menuIcon" src="/assets/info.png"/><text class="grow">选品须知</text><image class="chev" src="/assets/next.png"/></view>
+    </view>
+    <view class="footnote">收藏、购物车和历史清单仅保存在当前设备</view>
+  </scroll-view>
+  <scroll-view wx:elif="{{sub==='history'}}" class="main soft" scroll-y="{{true}}">
+    <block wx:if="{{history.length}}">
+      <view class="heading"><view class="caption">本机保留最近 20 份</view><view class="link" bindtap="clearHistory">清空记录</view></view>
+      <view class="record" wx:for="{{history}}" wx:key="text" data-i="{{index}}" bindtap="viewHistory">
+        <view class="between"><view class="noteText">{{item.date}}</view><image class="chev" src="/assets/next.png"/></view>
+        <view class="recordHead">{{item.head}}</view>
+        <view class="noteText">{{item.kinds}} 种规格 · 共 {{item.qty}} 件</view>
+      </view>
+    </block>
+    <view class="empty" wx:else>
+      <image class="emptyIcon" src="/assets/receipt.png"/><view class="emptyTitle">暂时没有清单</view>
+      <view class="noteText">在购物车生成清单后，可以在这里再次查看</view>
+      <view class="btn mini" bindtap="nav" data-id="cart">查看购物车</view>
+    </view>
+  </scroll-view>
+  <scroll-view wx:elif="{{sub==='help'}}" class="main" scroll-y="{{true}}">
+    <view class="guide">
+      <view class="headingTitle">怎样选购？</view>
+      先选美发区、美甲区、脱毛区或美容区，再点左侧小类。例如，美发区的「染漂」里有染膏、漂粉和双氧奶。各区都有自己的「一次性用品」。也可以直接搜索商品或色号。
+      <view class="headingTitle">怎样选多个色号？</view>
+      点色号或规格可选中 1 件，继续点加减号或输入数量。色号较多时可在商品内搜索，切换搜索词会保留已选数量。点「已选」核对后一起加到购物车。跨区加入的同款同规格商品会合并数量。
+      <view class="headingTitle">如何让商家收到？</view>
+      在购物车勾选商品，生成清单，点「复制清单」后粘贴到商家微信聊天中发送。清单只用于询价，生成后不会自动下单或扣款。
+      <view class="headingTitle">如何计算价格？</view>
+      标价为欧元参考价。标有「起」的商品，请点开查看各规格价格。待询价商品不计入小计，实际价格、优惠、运费和库存以商家回复为准。包装图与颜色为示意，选色请核对实物色卡。
+      <view class="headingTitle">下次如何补货？</view>
+      到个人中心查看收藏与历史清单。再次加购会把原数量累加到当前购物车，请在发送前核对。历史记录保存在本机，清理缓存或更换设备后可能无法找回。
+      <view class="btn mini" bindtap="nav" data-id="category">浏览商品</view>
+    </view>
+  </scroll-view>
+
+  <view wx:if="{{!sub}}" class="tabs">
+    <view wx:for="{{tabs}}" wx:key="id" class="tab {{tab===item.id?'tabActive':''}}" bindtap="nav" data-id="{{item.id}}">
+      <view class="tabImg"><image class="tabIcon" src="/assets/{{item.icon}}{{tab===item.id?'-on':''}}.png"/>
+        <view class="badge" wx:if="{{item.id==='cart' && cart.count}}">{{cart.count>99?'99+':cart.count}}</view>
+      </view>
+      <view>{{item.name}}</view>
+    </view>
+  </view>
+
+  <block wx:if="{{panel}}">
+    <view class="shade" bindtap="close" catchtouchmove="noop"></view>
+    <view class="sheet" wx:if="{{panel==='detail'}}">
+      <view class="detailTop">
+        <image class="detailPhoto" mode="aspectFill" src="/assets/p{{detail.pic}}.jpg"/>
+        <view class="grow">
+          <view class="detailName">{{detail.name}}</view>
+          <view class="italian" wx:if="{{detail.it}}">{{detail.it}}</view>
+          <view class="skuText" wx:if="{{detail.sku}}">货号 {{detail.sku}}</view>
+          <view class="detailInfo"><text class="price {{detail.soldOut?'unavailable':''}}">{{detail.priceText}}</text><text class="noteText">{{detail.soldOut?'':' / '+detail.unit}} · {{detail.size}}</text></view>
+        </view>
+        <view class="exit" aria-label="关闭" bindtap="close"><image class="mediumIcon" src="/assets/close.png"/></view>
+      </view>
+      <view class="sheetSub {{detail.searchable?'hasSearch':''}}">
+        <text>{{detail.soldOut?'商品规格':(detail.swatch?'选择色号':(detail.multiple?'选择规格':'购买数量'))}}</text>
+        <text class="noteText" wx:if="{{!detail.soldOut && detail.multiple}}">{{detail.mixed?'部分规格需询价 · 可多选':'可多选 · 直接输入数量'}}</text>
+      </view>
+      <view wx:if="{{detail.searchable}}" class="filterBar">
+        <view class="filterField grow">
+          <image class="searchIcon" src="/assets/search.png"/>
+          <input class="optionSearch grow" aria-label="筛选商品规格" placeholder="{{detail.swatch?'搜索色号或颜色':'搜索规格'}}" maxlength="60" confirm-type="search" value="{{choice.query}}" bindinput="filterOptions"/>
+          <view wx:if="{{choice.query}}" class="clearQuery" aria-label="清空筛选" bindtap="clearOptionSearch"><image src="/assets/close.png" class="smallIcon"/></view>
+        </view>
+        <view wx:if="{{!detail.soldOut}}" class="pickedFilter {{choice.onlyPicked?'pickedActive':''}}" bindtap="showPicked" aria-label="{{choice.onlyPicked?'显示全部规格':'仅看已选规格'}}">{{choice.onlyPicked?'全部':'已选 '+choice.kinds}}</view>
+      </view>
+      <scroll-view class="options" style="height:{{choice.options.length*109+152}}rpx" scroll-y="{{true}}" scroll-top="{{optionTop}}">
+        <view wx:if="{{!choice.visible.length}}" class="noOptions">
+          <view>{{choice.onlyPicked && !choice.kinds?'还没有选择规格':'没有符合条件的规格'}}</view>
+          <view class="resetOptions" bindtap="resetOptions">查看全部规格</view>
+        </view>
+        <view class="optRow {{item.n?'picked':''}} {{item.match?'matched':''}} {{item.soldOut?'stockout':''}}" wx:for="{{choice.visible}}" wx:key="key">
+          <view class="optionName" bindtap="changeOption" data-i="{{item.i}}" data-step="toggle">
+            <view wx:if="{{item.color}}" style="background:{{item.color}}" class="swatch"></view>
+            <view class="grow">
+              <view>{{item.spec||detail.size}}</view>
+              <view class="specPrice" wx:if="{{detail.variable && !item.soldOut}}">{{item.priceText}} / {{detail.unit}}</view>
+            </view>
+          </view>
+          <view wx:if="{{item.soldOut}}" class="stockLabel">暂时缺货</view>
+          <view wx:else class="stepper">
+            <view aria-label="减少" class="step {{!item.n?'muted':''}}" data-i="{{item.i}}" data-step="-1" bindtap="changeOption"><image class="stepIcon" src="/assets/minus.png"/></view>
+            <input aria-label="{{item.spec}}数量" class="qty" type="number" maxlength="3" value="{{item.n}}" data-i="{{item.i}}" bindinput="changeOption" bindblur="tidyInput"/>
+            <view aria-label="增加" class="step" data-i="{{item.i}}" data-step="1" bindtap="changeOption"><image class="stepIcon" src="/assets/plus-dark.png"/></view>
+          </view>
+        </view>
+        <view class="desc">
+          <view wx:if="{{detail.name.length>22}}" class="longLabel">{{detail.name}}</view>
+          <view wx:if="{{detail.it && detail.it.length>39}}" class="longLabel">{{detail.it}}</view>
+          {{detail.desc}}
+        </view>
+      </scroll-view>
+      <view class="actionBar">
+        <view class="saveItem" bindtap="like" data-id="{{detail.id}}"><image class="menuIcon" src="/assets/{{detail.liked?'heart-on':'heart'}}.png"/>{{detail.liked?'已收藏':'收藏'}}</view>
+        <view class="grow choiceSummary" wx:if="{{!detail.soldOut}}">
+          <view class="cartPrice">{{choice.mixed?'小计 ':''}}{{choice.qty?choice.total:(detail.swatch?'请选择色号':'请选择数量')}}</view>
+          <view class="smallText">{{choice.kinds}} 种规格 · {{choice.qty}} 件{{choice.mixed?' · '+choice.unknown+' 项询价':''}}</view>
+        </view>
+        <view class="grow" wx:else></view>
+        <view class="btn addBtn {{!choice.qty?'inactive':''}}" bindtap="add">{{detail.soldOut?'暂时缺货':'加入购物车'}}</view>
+      </view>
+    </view>
+    <view class="sheet" wx:elif="{{panel==='receipt'}}">
+      <view class="receiptTop"><view class="headingTitle">{{source==='received'?'收到的选品清单':'选品清单'}}</view>
+        <view class="exit" bindtap="close" aria-label="关闭"><image class="mediumIcon" src="/assets/close.png"/></view>
+      </view>
+      <scroll-view class="options" style="height:{{receiptHeight}}rpx" scroll-y="{{true}}">
+        <view class="receiptBody"><text class="receiptText" user-select="{{true}}" selectable="{{true}}">{{receipt.text}}</text></view>
+        <view class="desc" wx:if="{{source==='new'}}">已生成清单。请发给商家确认，尚未下单或付款。{{receipt.note?'含备注的清单可复制文字发送。':''}}</view>
+        <view class="desc" wx:elif="{{source==='old'}}">这是 {{receipt.date}} 保存的清单。{{canReorder?'再选时将按当前目录计算并累加数量。':'清单包含缺货或已下架的规格，无法整单加购。请按当前目录重新选品。'}}</view>
+        <view class="desc" wx:else>由对方分享的选品意向，库存和报价待商家确认。</view>
+      </scroll-view>
+      <view class="actionBar receiptBar">
+        <view wx:if="{{source!=='new' && canReorder}}" class="btn outline" bindtap="reorder">{{source==='received'?'加入购物车':'再次加购'}}</view>
+        <button open-type="share" class="btn outline" wx:elif="{{shareCode && !preview}}">微信转发</button>
+        <view class="btn" bindtap="copy"><image class="copyIcon" src="/assets/copy.png"/>复制清单</view>
+      </view>
+    </view>
+  </block>
+</view>
