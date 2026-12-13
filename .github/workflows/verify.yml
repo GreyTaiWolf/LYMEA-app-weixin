@@ -1,0 +1,24 @@
+name: Weixin verification
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm run check
+      - run: npm run build
+      - run: npm test
+      - name: Check that the offline pages match the source
+        run: git diff --exit-code --stat -- 选品体验.html 商品维护.html

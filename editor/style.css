@@ -137,6 +137,9 @@ dialog::backdrop{background:#24161d70}
 .sheetChoice{width:100%;display:block;padding:14px 16px;white-space:normal;text-align:left;margin:10px 0}
 .sheetChoice strong,.sheetChoice small{display:block}
 .sheetChoice strong{color:var(--accent);margin-bottom:5px;font-size:15px}
+.exportTitle{font-size:15px;margin-top:18px}
+.exportField{display:grid;gap:5px;margin:10px 0 6px;font-size:13px}
+.sizeWarning{background:#fff5e8;color:#844408;border-radius:9px;padding:10px 12px;margin:12px 0 8px}
 .gallery{display:grid;grid-template-columns:repeat(4,1fr);gap:9px}
 .gallery button{padding:0;overflow:hidden;background:#f9f8f8;aspect-ratio:1;width:100%}
 .gallery img{width:100%;height:100%;object-fit:contain}

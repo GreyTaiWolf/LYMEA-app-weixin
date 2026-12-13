@@ -67,6 +67,18 @@ function $fallbackCopy(text) {
 
 const wx = {
   isPreview: true,
+  // 仅本机联调入口接入收件箱。离线文件、维护工具、其他域名均不启用。
+  localDemo: !$trial && location.hostname==='127.0.0.1' && location.pathname==='/lymea/demo/'
+    ? {apiBase:location.origin+'/lymea',merchant:'本机测试收件箱',privacyContact:'仅供测试，请勿填写真实资料',demo:true} : null,
+  async request(opts) {
+    if(!wx.localDemo || opts.url!==wx.localDemo.apiBase+'/api/lists')return opts.fail()
+    const controller=new AbortController()
+    const timer=setTimeout(()=>controller.abort(),opts.timeout)
+    try {
+      const res=await fetch(opts.url,{method:'POST',headers:opts.header,body:JSON.stringify(opts.data),signal:controller.signal})
+      opts.success({statusCode:res.status,data:await res.json()})
+    } catch(e) {opts.fail()} finally {clearTimeout(timer)}
+  },
   getWindowInfo: () => ({statusBarHeight:0, windowWidth:$root.clientWidth, windowHeight:$root.clientHeight}),
   getSystemInfoSync: () => wx.getWindowInfo(),
   getMenuButtonBoundingClientRect: () => ({top:8,height:36,bottom:44,width:86,left:$root.clientWidth-94,right:$root.clientWidth-8}),
@@ -83,9 +95,8 @@ const wx = {
     localStorage.setItem('lymea.web.' + key, raw)
   },
   removeStorageSync(key) {
+    if (!$trial) localStorage.removeItem('lymea.web.' + key)
     $storage.set(key, '""')
-    if ($trial) return
-    try { localStorage.removeItem('lymea.web.' + key) } catch (_) {}
   },
   showToast({title, duration}) {
     clearTimeout($noticeTimer)

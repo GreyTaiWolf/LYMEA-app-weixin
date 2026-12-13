@@ -10,19 +10,30 @@ categories.forEach(zone=>zone.groups.forEach(group=>{
 }))
 const money = cents => '€' + (cents / 100).toFixed(2)
 const norm = v => String(v || '').toLowerCase().replace(/[,，]/g, '.').replace(/\s+/g,'')
+const units = {毫升:'ml',升:'l',千克:'kg',公斤:'kg',克:'g',毫米:'mm',厘米:'cm'}
+const unitAlias = v => v.replace(/(\d)(毫升|升|千克|公斤|克|毫米|厘米)/g,(_,n,u)=>n+units[u])
+const measurement = /^\d+(?:\.\d+)?(?:ml|l|kg|g|mm|cm|vol|%|片|卷|只|支|件)$/
+function matchesTerm(value,t) {
+  // “50 ml”不能命中“150 ml”，“5 mm”也不能命中“25 mm”。
+  if(!measurement.test(t))return value.indexOf(t)!==-1
+  value=unitAlias(value)
+  let i=value.indexOf(t)
+  while(i>0 && /[\d.]/.test(value[i-1]))i=value.indexOf(t,i+1)
+  return i>=0
+}
 const serial = v => norm(v).replace(/[-_./]/g,'')
 const validPrice = n => Number.isSafeInteger(n) && n > 0
 function matchesSku(code,t) {
   const part=serial(t)
   if(!code || !part)return false
   // 短数字通常是色号，而非货号尾数，避免 008 匹配到所有带 008 的货号。
-  if(/^[\d.]+$/.test(t) && part.length<5)return code===part
+  if(measurement.test(t) || (/^[\d.]+$/.test(t) && part.length<5))return code===part
   return code.indexOf(part)!==-1
 }
 const hints = {
   color:'染膏 染发剂 染发霜 颜色 tinta 有氨', 'color-free':'染膏 染发剂 无氨 无氨染膏 tinta',
   developer:'双氧水 氧化剂 氧化乳 ossigeno developer', gel:'指甲油 甲油 uv 美甲 光疗胶 半永久 色胶',
-  pomade:'男士 发泥', spray:'喷雾', mousse:'泡沫 摩丝 慕斯', refill:'10升 大包装 补充装',
+  pomade:'男士 发泥', spray:'喷雾', mousse:'泡沫 摩丝 慕斯', refill:'大包装 补充装',
   'powder-black':'炭黑 活性炭', oil:'精华油', file:'搓条 磨条', lamp:'烤灯 照灯'
 }
 const skus = []
@@ -84,13 +95,15 @@ function listZone(zoneId, groupId) {
 }
 function findItems(word) {
   const terms = String(word||'').trim().toLowerCase()
-    .replace(/(美发|美甲|脱毛|美容)区?[·/、›>\s]*(一次性用品|一次性|工具|耗材|染漂|洗护|造型)/g,'$1 $2')
-    .split(/\s+/).filter(Boolean).map(norm)
+    .replace(/(美发|美甲|脱毛|美容)区?[·/、›>\s]+/g,'$1 ')
+    .replace(/(\d)\s+(?=(?:ml|l|kg|g|mm|cm|vol)\b|%|毫升|升|千克|公斤|克|毫米|厘米|片|卷|只|支|件)/g,'$1')
+    .split(/\s+/).filter(Boolean).map(norm).map(unitAlias)
+  const queryCode=serial(word)
   return items.filter(p=>{
     const code=serial(p.sku)
-    if(code && serial(word)===code)return true
-    const remaining=terms.filter(t=>!matchesSku(code,t) && !p.search.some(v=>v.indexOf(t)!==-1))
-    return !remaining.length || p.opts.some(s=>remaining.every(t=>norm(s.spec).indexOf(t)!==-1))
+    if(code && queryCode===code)return true
+    const remaining=terms.filter(t=>!matchesSku(code,t) && !p.search.some(v=>matchesTerm(v,t)))
+    return !remaining.length || p.opts.some(s=>remaining.every(t=>matchesTerm(norm(s.spec),t)))
   })
 }
 function validQty(v) { return Number.isInteger(v) && v>0 && v<=999 }
@@ -100,6 +113,8 @@ function compact(rows) {
   const list=[]
   rows.forEach(v=>{
     if(!v || typeof v.key!=='string' || !byKey[v.key] || byKey[v.key].soldOut || !validQty(v.n) || seen[v.key]) return
+    // 旧版未保存勾选字段，沿用默认勾选。损坏的值不能误当成 true。
+    if(v.selected!==undefined && typeof v.selected!=='boolean')return
     seen[v.key]=true
     list.push({key:v.key,n:v.n,selected:v.selected!==false})
   })
@@ -108,10 +123,12 @@ function compact(rows) {
 // 整批添加。如果有任何一项超过 999 或失效，不提交部分结果。
 function merge(rows,add) {
   const next=compact(rows)
-  if(Array.isArray(add) && add.some(v=>v && byKey[v.key] && byKey[v.key].soldOut))return {error:'清单中有缺货规格，请重新选品'}
+  if(Array.isArray(add) && add.some(v=>v && typeof v.key==='string' && byKey[v.key] && byKey[v.key].soldOut))return {error:'清单中有缺货规格，请重新选品'}
   if(!Array.isArray(add) || !add.length || compact(add).length!==add.length) return {error:'清单中有已更改的规格，请重新选品'}
+  const existing=Object.create(null)
+  next.forEach(row=>{existing[row.key]=row})
   for(let i=0;i<add.length;i++) {
-    const v=add[i], old=next.find(r=>r.key===v.key)
+    const v=add[i], old=existing[v.key]
     if(!old) next.push({key:v.key,n:v.n,selected:true})
     else {
       if(old.n+v.n>999) return {error:'同一规格最多选 999 件，请先调整购物车'}
@@ -137,6 +154,7 @@ function describe(rows) {
 }
 function summary(rows,note) {
   const r=describe(rows)
+  const remark=typeof note==='string'?note.trim().slice(0,100).replace(/[\ud800-\udbff]$/,''):''
   const text=['LYMÉA PROFESSIONAL · 选品清单', '您好，请帮我确认以下商品的库存和报价。']
   r.chosen.forEach((v,i)=>{
     const heading=(i+1)+'. '+v.name+(v.sku?' ['+v.sku+']\n    ':' ')
@@ -145,9 +163,9 @@ function summary(rows,note) {
   text.push('共 '+r.chosen.length+' 种规格，'+r.qty+' 件')
   if(r.chosen.length>r.unknown) text.push((r.unknown?'已标价小计 ':'参考合计 ')+money(r.sum))
   if(r.unknown) text.push('待询价 '+r.unknown+' 项')
-  if(note) text.push('备注　'+String(note).trim().slice(0,100))
+  if(remark) text.push('备注　'+remark)
   text.push('价格、优惠和运费以商家确认为准。')
-  return {rows:compact(r.chosen),text:text.join('\n'),qty:r.qty,kinds:r.chosen.length,head:r.chosen.map(x=>x.name).filter((v,i,a)=>a.indexOf(v)===i).slice(0,3).join('、'),note:note||''}
+  return {rows:compact(r.chosen),text:text.join('\n'),qty:r.qty,kinds:r.chosen.length,head:r.chosen.map(x=>x.name).filter((v,i,a)=>a.indexOf(v)===i).slice(0,3).join('、'),note:remark}
 }
 // 分享时只传 SKU 顺序号及数量。按目录指纹拒绝不兼容版本，接收方再按当前目录计算。
 // 校验只用来检测损坏或版本不同。分享清单仅表达采购意向，不具有订单效力。
@@ -163,8 +181,9 @@ const revision=hash(JSON.stringify(items.map(p=>[
 ])))
 const two=n=>('0'+n.toString(36)).slice(-2)
 function encode(rows) {
-  if(!Array.isArray(rows) || compact(rows).length!==rows.length)return ''
-  const valid=compact(rows).filter(x=>x.selected)
+  const clean=compact(rows)
+  if(!Array.isArray(rows) || clean.length!==rows.length)return ''
+  const valid=clean.filter(x=>x.selected)
   if(!valid.length || valid.length>100 || valid.some(r=>byKey[r.key].code>1295)) return ''
   const s=valid.map(v=>two(byKey[v.key].code)+two(v.n)).join('')
   return hash(revision+'.'+s)+'_'+s

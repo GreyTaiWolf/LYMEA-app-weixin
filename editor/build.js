@@ -4,7 +4,7 @@
 const fs = require('node:fs')
 const path = require('node:path')
 const root = path.join(__dirname, '..')
-const read = file => fs.readFileSync(path.join(__dirname, file), 'utf8')
+const read = file => fs.readFileSync(path.join(__dirname, file), 'utf8').replace(/\r\n/g, '\n')
 const source = file => fs.readFileSync(path.join(root, file), 'utf8').replace(/\r\n/g, '\n')
 const pageFile = process.argv[2] || path.join(root, '选品体验.html')
 const page = fs.readFileSync(pageFile, 'utf8').replace(/\r\n/g, '\n')
@@ -30,43 +30,50 @@ if (assetStart < assetToken.length || assetEnd <= assetStart) {
 // 模板不保留旧目录和图片集合，发布时仅注入当前上架商品与对应的图片。
 const web = [before.slice(0, assetStart), before.slice(assetEnd), after]
 const images = {}, assets = {}
-const files = {'project.config.json':source('project.config.json')}
-let staticBytes = 0
-
-function collect(dir) {
-  const entries = fs.readdirSync(path.join(root, dir), {withFileTypes:true})
-  for (const entry of entries.sort((a,b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0)) {
-    if (entry.name.startsWith('.') || entry.name === 'node_modules') continue
-    const name = dir + '/' + entry.name
-    if (entry.isDirectory()) { collect(name); continue }
-    if (!entry.isFile() || name === 'miniprogram/data/catalog.js') continue
-    if (name.startsWith('miniprogram/assets/')) {
-      const ext = path.extname(name).toLowerCase()
-      const mime = {'.png':'png','.jpg':'jpeg','.jpeg':'jpeg','.webp':'webp','.svg':'svg+xml'}[ext]
-      if (!mime) continue
-      const bytes = fs.readFileSync(path.join(root, name))
-      const url = 'data:image/' + mime + ';base64,' + bytes.toString('base64')
-      const asset = name.slice('miniprogram'.length)
-      const photo = /^\/assets\/p([1-9]\d*)\.jpg$/.exec(asset)
-      if (photo) images[photo[1]] = url
-      else { assets[asset] = url; staticBytes += bytes.length }
-    } else if (/\.(js|json|wxml|wxss|wxs)$/.test(name)) {
-      files[name] = source(name)
-      staticBytes += Buffer.byteLength(files[name])
-    }
-  }
+// 只打包已知的原生文件，避免将本机配置、商品备份或无关图片混入导出模板。
+const {description, miniprogramRoot, compileType, projectname, setting} = JSON.parse(source('project.config.json'))
+const config = {
+  description, miniprogramRoot, compileType, appid:'touristappid', projectname,
+  setting:{es6:!!setting.es6, minified:!!setting.minified, postcss:!!setting.postcss, enhance:!!setting.enhance, urlCheck:true},
+  packOptions:{ignore:[],include:[]}
 }
-collect('miniprogram')
+const files = {'project.config.json': JSON.stringify(config, null, 2) + '\n'}
+const nativeFiles = ['app.js', 'app.json', 'app.wxss', 'sitemap.json', 'data/store.js', 'data/submit.js',
+  'pages/store/index.js', 'pages/store/index.json', 'pages/store/index.wxml', 'pages/store/index.wxss']
+for (const name of nativeFiles) files['miniprogram/' + name] = source('miniprogram/' + name)
+// 导出 ZIP 时才写入商家填写的公开配置。离线顾客模板不带真实提交地址。
+const offline = 'module.exports = {"apiBase":"","merchant":"","privacyContact":""}'
+files['miniprogram/data/config.js'] = offline + '\n'
+const factory = /"data\/config":function\(module,exports,require\)\{\n([\s\S]*?)\n\}/.exec(page)
+if (!factory || factory[1].trim() !== offline) {
+  throw Error('顾客模板缺少离线配置，请用 preview/build.py 重新生成选品页。')
+}
+
+const icons = 'arrow back bag bin cart-on cart check close copy grid-on grid heart-on heart history home-on home info logo minus next plus-dark plus receipt search user-on user'
+const shared = new Set(icons.split(' ').map(name => name + '.png').concat(
+  ['hero.jpg', 'gel.jpg', 'oil.jpg'], catalog.categories.map(c => 'zone-' + c.id + '.jpg')))
+for (const name of fs.readdirSync(path.join(root,'miniprogram/assets')).sort()) {
+  const photo = /^p([1-9]\d*)\.jpg$/.exec(name)
+  if (!photo && !shared.has(name)) continue
+  const bytes = fs.readFileSync(path.join(root, 'miniprogram/assets', name))
+  const mime = name.endsWith('.png') ? 'png' : 'jpeg'
+  const url = 'data:image/' + mime + ';base64,' + bytes.toString('base64')
+  if (photo) images[photo[1]] = url
+  else assets['/assets/' + name] = url
+}
+for (const name of shared) {
+  if (!assets['/assets/' + name]) throw Error('缺少界面素材 ' + name)
+}
 for (const p of catalog.products) {
   if (!Number.isSafeInteger(p.pic) || p.pic < 1 || !images[p.pic]) throw Error('缺少商品图片，请核对商品 ' + p.id)
 }
 // 避免将不同版本的分享规则打成同一份维护工具。
-for (const name of ['miniprogram/data/store.js', 'miniprogram/pages/store/index.js']) {
+for (const name of ['miniprogram/data/store.js', 'miniprogram/data/submit.js', 'miniprogram/pages/store/index.js']) {
   if (!files[name] || !page.includes(files[name].replace(/<\/script/gi, '<\\/script'))) {
     throw Error(name + ' 与选品页版本不同，请先运行 python3 preview/build.py 选品体验.html。')
   }
 }
-const exportKit = {web, head, tail, assets, files, staticBytes}
+const exportKit = {web, head, tail, assets, files}
 const data = JSON.stringify({catalog, images, exportKit}).replace(/</g, '\\u003c')
 const scripts = ['export-tools.js','bulk.js','groups.js','data-tools.js','editor.js']
 const script = scripts.map(read).join('\n;\n').replace(/<\/script/gi, '<\\/script')

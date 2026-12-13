@@ -210,6 +210,21 @@ button::after {border:0}
 .receiptBar .btn {flex:1}
 .receiptBar .outline {margin-right:19rpx}
 .copyIcon {width:35rpx;height:35rpx;margin-right:11rpx}
+.receiptBar .btn {font-size:26rpx;min-width:0;padding:0 6rpx}
+.statusLine,.privacyLink {font-size:25rpx;color:#941933;font-weight:600;margin-top:12rpx}
+.sent {padding:20rpx 30rpx;color:#246246;background:#ebf6f0;font-weight:600;font-size:26rpx}
+.delivery {height:750rpx}
+.deliveryBody {padding:0 32rpx 24rpx}
+.field {display:flex;align-items:flex-start;padding:21rpx 0;border-bottom:1rpx solid #ede7e7;font-size:27rpx;line-height:50rpx}
+.field .fieldLabel {width:154rpx;flex:none;font-weight:600}
+.field input,.field textarea {flex:1;min-width:0;font-size:27rpx;line-height:50rpx;height:50rpx;padding:0;box-sizing:border-box}
+.field .addressInput {height:145rpx}
+.privacyLink {padding:18rpx 0}
+.consent {display:flex;align-items:flex-start;color:#63595b;font-size:24rpx;line-height:1.55}
+.consent .tick {margin-right:15rpx;flex:none}
+.guide {overflow-wrap:anywhere}
+.totalText .cartPrice {white-space:normal;word-break:break-all}
+.heroTitle {max-width:355rpx;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 @media (max-height:520px) {
   .sheet {max-height:91%}
   .detailPhoto {width:100rpx;height:100rpx}

@@ -5,6 +5,11 @@
   const requireThat=(ok,msg)=>{if(!ok)throw new Error(msg)}
   const has=(obj,k)=>Object.prototype.hasOwnProperty.call(obj,k)
   const money=n=>n==null?'':(n/100).toFixed(2)
+  function isJPEG(url) {
+    if(typeof url!=='string'||!/^data:image\/jpeg;base64,\/9j\/[a-zA-Z0-9+/]+={0,2}$/.test(url))return false
+    const size=url.length-'data:image/jpeg;base64,'.length
+    return size>=8&&size%4===0&&atob(url.slice(-8)).endsWith('\xff\xd9')
+  }
   function cents(input) {
     const s=String(input==null?'':input).trim().replace(',','.')
     if(!s)return null
@@ -98,18 +103,24 @@
     const validId=s=>typeof s==='string' && /^[a-z][a-z0-9-]{0,60}$/.test(s) && !['constructor','prototype'].includes(s)
     const cats=x.categories.map((c,i)=>{
       const ref=base.categories[i]
-      requireThat(c.id===ref.id && c.name===ref.name && typeof c.tagline==='string' && c.tagline.length<=24 && Array.isArray(c.groups)&&c.groups.length,'专区资料不完整')
+      requireThat(c.id===ref.id && c.name===ref.name && typeof c.tagline==='string' && c.tagline.length<=24 && Array.isArray(c.groups),'专区资料不完整')
+      // 公开版目录会剔除没有上架商品的小类。重新编辑空专区时，恢复默认可选小类。
+      if(!c.groups.length){
+        requireThat(!x.products.some(p=>Array.isArray(p.paths)&&p.paths.some(k=>typeof k==='string'&&k.startsWith(c.id+'/'))),'商品引用了空专区')
+        return {...ref,groups:clone(ref.groups),tagline:c.tagline||ref.tagline}
+      }
       const names=new Set(),ids=new Set()
       const groups=c.groups.map(g=>{
-        requireThat(validId(g.id)&&typeof g.name==='string'&&g.name.trim()&&g.name.length<=16&&!ids.has(g.id)&&!names.has(g.name.trim()),'小类编号或名称不正确')
-        names.add(g.name.trim());ids.add(g.id)
+        const key=typeof g.name==='string'&&g.name.trim().normalize('NFKC').toLowerCase()
+        requireThat(validId(g.id)&&g.id!=='all'&&key&&g.name.length<=16&&!ids.has(g.id)&&!names.has(key),'小类编号或名称不正确')
+        names.add(key);ids.add(g.id)
         return {id:g.id,name:g.name.trim()}
       })
       return {...ref,groups,tagline:c.tagline}
     })
     const photos={}
     for(const [id,url] of Object.entries(x.photos||{})){
-      requireThat(/^[1-9]\d{0,8}$/.test(id)&&!has(images,id)&&typeof url==='string'&&/^data:image\/jpeg;base64,\/9j\/[a-zA-Z0-9+/=]+$/.test(url),'自定义图片数据异常')
+      requireThat(/^[1-9]\d{0,8}$/.test(id)&&!has(images,id)&&isJPEG(url),'自定义图片数据异常')
       photos[id]=url
     }
     const prices=v=>v==null || (Number.isSafeInteger(v)&&v>0&&v<=99999999)
@@ -161,5 +172,5 @@
       req.onerror=()=>reject(req.error)
     })
   }
-  window.LyData={fromCatalog,toCatalog,check,pathsFor,parseFile,read,save,money,cents,clone}
+  window.LyData={fromCatalog,toCatalog,check,pathsFor,parseFile,read,save,money,cents,clone,isJPEG}
 })()

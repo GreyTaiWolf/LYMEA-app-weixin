@@ -135,15 +135,25 @@ def build(mini, outfile):
     css = re.sub(r'(?<![.\w-])page(?=\s*[,{])', '#app', css)
     renderer = Compiler().compile(page.with_suffix('.wxml').read_text(encoding='utf-8'))
     data = {}
-    for f in sorted((mini / 'assets').rglob('*')):
-        if f.is_file() and f.suffix.lower() in ('.jpg', '.jpeg', '.png', '.webp', '.svg'):
+    raw = (mini / 'data/catalog.js').read_text(encoding='utf-8')
+    catalog = json.loads(raw.split('/* LYMEA_JSON_BEGIN */')[1].split('/* LYMEA_JSON_END */')[0])
+    if any(p.get('hidden') for p in catalog['products']):
+        raise ValueError('源码含隐藏商品。请在商品维护页导入备份后导出顾客文件，避免泄露未上架资料。')
+    icons = 'arrow back bag bin cart-on cart check close copy grid-on grid heart-on heart history home-on home info logo minus next plus-dark plus receipt search user-on user'
+    allowed = {name + '.png' for name in icons.split()}
+    allowed.update('p' + str(p['pic']) + '.jpg' for p in catalog['products'])
+    allowed.update('zone-' + z['id'] + '.jpg' for z in catalog['categories'])
+    allowed.update(('hero.jpg', 'gel.jpg', 'oil.jpg'))
+    for f in sorted((mini / 'assets').iterdir()):
+        if f.is_file() and f.name in allowed:
             mime = mimetypes.guess_type(f.name)[0]
             encoded = base64.b64encode(f.read_bytes()).decode('ascii')
             data['/' + f.relative_to(mini).as_posix()] = f'data:{mime};base64,{encoded}'
     factories = []
-    for f in sorted((mini / 'data').glob('*.js')) + [page.with_suffix('.js')]:
+    for f in [mini / 'data' / fname for fname in ('catalog.js','config.js','store.js','submit.js')] + [page.with_suffix('.js')]:
         module_id = f.relative_to(mini).with_suffix('').as_posix()
-        factories.append(js(module_id) + ':function(module,exports,require){\n' + f.read_text(encoding='utf-8') + '\n}')
+        code = 'module.exports = {"apiBase":"","merchant":"","privacyContact":""}\n' if module_id == 'data/config' else f.read_text(encoding='utf-8')
+        factories.append(js(module_id) + ':function(module,exports,require){\n' + code + '\n}')
     script = '\n'.join([
         "'use strict';(()=>{",
         'const $assets=' + js(data) + ';',
@@ -159,6 +169,7 @@ def build(mini, outfile):
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#ffffff">
+<link rel="icon" href="data:,">
 <title>LYMEA 美业选品</title>
 <style>
 :root{--rpx:calc(min(100vw,460px)/750);font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei","Noto Sans CJK SC",Arial,sans-serif;color:#202020;-webkit-text-size-adjust:100%}
@@ -199,7 +210,7 @@ button:focus-visible,[role=button]:focus-visible{outline:2px solid #a93c49;outli
 </dialog>
 <script>''' + script + '''</script>
 </body></html>'''
-    outfile.write_text(html, encoding='utf-8')
+    outfile.write_bytes(html.encode('utf-8'))
     print(f'{outfile.resolve()} · {len(data)} 张图片 · {outfile.stat().st_size:,} 字节')
 
 

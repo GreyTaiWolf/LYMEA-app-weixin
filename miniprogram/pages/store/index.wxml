@@ -12,6 +12,7 @@
       </block>
     </view>
     <view class="warning" wx:if="{{storageIssue}}">本机存储不可用，退出前请复制清单</view>
+    <view class="warning" wx:if="{{service && service.demo}}">本机测试 · 请使用虚构的收货资料</view>
     <view wx:if="{{!sub && (tab==='home'||tab==='category')}}" class="searchBox" data-id="search" bindtap="section">
       <image class="searchIcon" src="/assets/search.png"/>
       <view class="grow">搜索商品、货号、色号或规格</view>
@@ -26,7 +27,7 @@
   </view>
 
   <!-- 首页 / 收藏 / 搜索共用商品卡片 -->
-  <scroll-view class="main" scroll-y="{{true}}" wx:if="{{(tab==='home' && !sub) || sub==='favorites' || sub==='search' || sub==='all'}}">
+  <scroll-view class="main" scroll-y="{{true}}" scroll-top="{{gridTop}}" wx:if="{{(tab==='home' && !sub) || sub==='favorites' || sub==='search' || sub==='all'}}">
     <block wx:if="{{!sub}}">
       <view class="hero" wx:if="{{slides.length}}">
         <swiper class="swiper" circular="{{slides.length>1}}" current="{{slide}}" duration="320" bindchange="slideChange">
@@ -64,7 +65,7 @@
       </view>
     </block>
     <block wx:elif="{{sub==='search'}}">
-      <view wx:if="{{!query}}" class="sug">
+      <view wx:if="{{!query && words.length}}" class="sug">
         <view class="headingTitle">常用搜索</view>
         <view class="words"><view class="word" wx:for="{{words}}" wx:key="*this" data-word="{{item}}" bindtap="keyword">{{item}}</view></view>
       </view>
@@ -85,7 +86,7 @@
     <view class="grid">
       <view wx:for="{{cards}}" wx:key="id" class="card" data-id="{{item.id}}" bindtap="product">
         <view class="thumb">
-          <image class="thumbPic {{item.soldOut?'dimmed':''}}" src="/assets/p{{item.pic}}.jpg" mode="aspectFit"/>
+          <image class="thumbPic {{item.soldOut?'dimmed':''}}" src="/assets/p{{item.pic}}.jpg" mode="aspectFit" lazy-load="{{true}}"/>
           <view class="fav" aria-label="{{item.liked?'取消收藏':'收藏'}}{{item.name}}" data-id="{{item.id}}" catchtap="like">
             <image class="heart" src="/assets/{{item.liked?'heart-on':'heart'}}.png"/>
           </view>
@@ -169,7 +170,7 @@
         <view class="memo"><view class="caption">清单备注</view>
           <input class="noteInput" value="{{remark}}" maxlength="100" placeholder="选填，例如希望按整箱报价" bindinput="note"/>
         </view>
-        <view class="footnote">生成清单后发给商家，确认库存、价格和运费</view>
+        <view class="footnote">{{service?'下一步核对清单、填写收货资料，确认后发送给商家':'生成清单后请发给商家，确认库存、价格和运费'}}</view>
       </block>
       <view wx:else class="empty">
         <image class="emptyIcon" src="/assets/cart.png"/><view class="emptyTitle">购物车还是空的</view>
@@ -202,14 +203,33 @@
       <view class="menuRow" bindtap="section" data-id="favorites"><image class="menuIcon" src="/assets/heart.png"/><text class="grow">我的收藏</text><image class="chev" src="/assets/next.png"/></view>
       <view class="menuRow" bindtap="section" data-id="history"><image class="menuIcon" src="/assets/history.png"/><text class="grow">历史清单</text><text class="noteText">查看与再选</text><image class="chev" src="/assets/next.png"/></view>
       <view class="menuRow" bindtap="section" data-id="help"><image class="menuIcon" src="/assets/info.png"/><text class="grow">选品须知</text><image class="chev" src="/assets/next.png"/></view>
+      <view class="menuRow" bindtap="section" data-id="privacy"><image class="menuIcon" src="/assets/user.png"/><text class="grow">隐私与本机记录</text><image class="chev" src="/assets/next.png"/></view>
     </view>
-    <view class="footnote">收藏、购物车和历史清单仅保存在当前设备</view>
+    <view class="footnote">本机保存收藏、购物车和最近 20 份清单</view>
+  </scroll-view>
+  <scroll-view wx:elif="{{sub==='privacy'}}" class="main" scroll-y="{{true}}">
+    <view class="guide">
+      <view class="headingTitle">本机保存了什么？</view>
+      你可以直接浏览和选品，无需授权头像、定位或通讯录。收藏、购物车和最近 20 份清单（含备注）保存在本机，不会自动同步到其他设备。请勿在备注中填写支付信息或证件号码。
+      <block wx:if="{{service}}">
+        <view class="headingTitle">发送给商家</view>
+        确认发送后，{{service.merchant}} 将收到门店名、收货人、电话、收货地址、选品明细和备注，用于联系、核对和配送。收件箱默认保留 90 天。未收到回执时可在 48 小时内重试，收到回执后会从本机移除配送资料。超时后下次打开时会清除待重试资料。清除本机记录不会撤回已发出的清单。
+        <view class="headingTitle">查阅、更正或删除</view>
+        请提供清单编号并联系 <text user-select="{{true}}">{{service.privacyContact}}</text>。
+      </block>
+      <view class="headingTitle">复制和转发</view>
+      复制会把清单文字与备注写入剪贴板。主动转发的清单卡片包含所选规格与数量，不含配送资料或备注。请核对接收人。
+      <view class="btn mini outline" bindtap="clearLocal">清除本机记录</view>
+    </view>
   </scroll-view>
   <scroll-view wx:elif="{{sub==='history'}}" class="main soft" scroll-y="{{true}}">
     <block wx:if="{{history.length}}">
       <view class="heading"><view class="caption">本机保留最近 20 份</view><view class="link" bindtap="clearHistory">清空记录</view></view>
-      <view class="record" wx:for="{{history}}" wx:key="text" data-i="{{index}}" bindtap="viewHistory">
+      <view class="record" wx:for="{{history}}" data-i="{{index}}" bindtap="viewHistory">
         <view class="between"><view class="noteText">{{item.date}}</view><image class="chev" src="/assets/next.png"/></view>
+        <view class="statusLine" wx:if="{{item.sentId}}">商家已收到 · {{item.sentId}}</view>
+        <view class="statusLine" wx:elif="{{item.pending}}">未取得回执 · 点此重试</view>
+        <view class="statusLine" wx:elif="{{item.uncertain}}">未取得回执 · 请向商家核对</view>
         <view class="recordHead">{{item.head}}</view>
         <view class="noteText">{{item.kinds}} 种规格 · 共 {{item.qty}} 件</view>
       </view>
@@ -227,7 +247,8 @@
       <view class="headingTitle">怎样选多个色号？</view>
       点色号或规格可选中 1 件，继续点加减号或输入数量。色号较多时可在商品内搜索，切换搜索词会保留已选数量。点「已选」核对后一起加到购物车。跨区加入的同款同规格商品会合并数量。
       <view class="headingTitle">如何让商家收到？</view>
-      在购物车勾选商品，生成清单，点「复制清单」后粘贴到商家微信聊天中发送。清单只用于询价，生成后不会自动下单或扣款。
+      <view wx:if="{{service}}">勾选商品并生成清单，填写门店和收货资料，确认发送。看到清单编号才表示商家已收到，库存、报价和配送仍需商家确认。未收到回执时可从历史清单重试。本程序不收款。</view>
+      <view wx:else>在购物车勾选商品，生成清单，点「复制清单」后粘贴到商家微信聊天中发送。生成清单不会自动通知商家或扣款。</view>
       <view class="headingTitle">如何计算价格？</view>
       标价为欧元参考价。标有「起」的商品，请点开查看各规格价格。待询价商品不计入小计，实际价格、优惠、运费和库存以商家回复为准。包装图与颜色为示意，选色请核对实物色卡。
       <view class="headingTitle">下次如何补货？</view>
@@ -310,16 +331,49 @@
       <view class="receiptTop"><view class="headingTitle">{{source==='received'?'收到的选品清单':'选品清单'}}</view>
         <view class="exit" bindtap="close" aria-label="关闭"><image class="mediumIcon" src="/assets/close.png"/></view>
       </view>
+      <view wx:if="{{receipt.sentId}}" class="sent" user-select="{{true}}">商家已收到 · <text user-select="{{true}}">{{receipt.sentId}}</text></view>
+      <view wx:elif="{{receipt.pending}}" class="warning">尚未取得回执，请重试原清单或联系商家核对</view>
+      <view wx:elif="{{receipt.uncertain}}" class="warning">无法重试，请向商家核对原清单</view>
+      <view wx:elif="{{outdated}}" class="warning">历史清单，商品或价格可能已变动，请重新核对</view>
       <scroll-view class="options" style="height:{{receiptHeight}}rpx" scroll-y="{{true}}">
         <view class="receiptBody"><text class="receiptText" user-select="{{true}}" selectable="{{true}}">{{receipt.text}}</text></view>
-        <view class="desc" wx:if="{{source==='new'}}">已生成清单。请发给商家确认，尚未下单或付款。{{receipt.note?'含备注的清单可复制文字发送。':''}}</view>
+        <view class="desc" wx:if="{{receipt.sentId}}">请保留清单编号，等待商家核对库存、价格和配送。此处无需支付。</view>
+        <view class="desc" wx:elif="{{source==='new'}}">{{canSend?'清单尚未发送。请核对商品和数量，再填写收货资料。':'清单尚未发送，请复制或转发给商家核对。'}}{{receipt.note?'复制文字会包含备注。':''}}</view>
         <view class="desc" wx:elif="{{source==='old'}}">这是 {{receipt.date}} 保存的清单。{{canReorder?'再选时将按当前目录计算并累加数量。':'清单包含缺货或已下架的规格，无法整单加购。请按当前目录重新选品。'}}</view>
         <view class="desc" wx:else>由对方分享的选品意向，库存和报价待商家确认。</view>
       </scroll-view>
       <view class="actionBar receiptBar">
-        <view wx:if="{{source!=='new' && canReorder}}" class="btn outline" bindtap="reorder">{{source==='received'?'加入购物车':'再次加购'}}</view>
-        <button open-type="share" class="btn outline" wx:elif="{{shareCode && !preview}}">微信转发</button>
-        <view class="btn" bindtap="copy"><image class="copyIcon" src="/assets/copy.png"/>复制清单</view>
+        <view wx:if="{{source==='sent'}}" class="btn outline" bindtap="close">完成</view>
+        <view wx:elif="{{source!=='new' && canReorder && !receipt.pending}}" class="btn outline" bindtap="reorder">{{source==='received'?'加入购物车':'再次加购'}}</view>
+        <button open-type="share" class="btn outline" wx:elif="{{shareCode && !preview && !receipt.pending}}">微信转发</button>
+        <view class="btn {{canSend?'outline':''}}" bindtap="copy">复制清单</view>
+        <view wx:if="{{canSend}}" class="btn" bindtap="editDelivery">{{receipt.pending?'核对重试':'填写收货资料'}}</view>
+      </view>
+    </view>
+    <view class="sheet" wx:elif="{{panel==='delivery'}}">
+      <view class="receiptTop"><view class="headingTitle">收货资料</view>
+        <view class="exit" bindtap="close" aria-label="返回清单"><image class="mediumIcon" src="/assets/back.png"/></view>
+      </view>
+      <scroll-view class="options delivery" scroll-y="{{true}}">
+        <view class="deliveryBody">
+          <view class="noteText">{{receipt.kinds}} 种规格 · {{receipt.qty}} 件 · {{service.merchant}}</view>
+          <view class="statusLine" wx:if="{{service.demo}}">本机测试，请勿填写真实资料</view>
+          <view class="statusLine" wx:if="{{receipt.pending}}">上次未收到回执，重试将核对同一份清单。</view>
+          <view class="field"><text class="fieldLabel">门店名称</text><input aria-label="门店名称" placeholder="请填写店名" maxlength="40" data-field="customer" value="{{delivery.customer}}" bindinput="deliveryInput" disabled="{{sending || !!receipt.pending}}"/></view>
+          <view class="field"><text class="fieldLabel">收货人</text><input aria-label="收货人" placeholder="选填，方便配送时联系" maxlength="40" data-field="contact" value="{{delivery.contact}}" bindinput="deliveryInput" disabled="{{sending || !!receipt.pending}}"/></view>
+          <view class="field"><text class="fieldLabel">联系电话</text><input aria-label="联系电话" placeholder="含国家区号，例如 +39" maxlength="40" data-field="phone" value="{{delivery.phone}}" bindinput="deliveryInput" disabled="{{sending || !!receipt.pending}}"/></view>
+          <view class="field"><text class="fieldLabel">收货地址</text><textarea class="addressInput" aria-label="收货地址" placeholder="街道、门牌号、邮编、城市、省份及国家" maxlength="200" data-field="address" value="{{delivery.address}}" bindinput="deliveryInput" disabled="{{sending || !!receipt.pending}}" cursor-spacing="64"/></view>
+          <view class="privacyLink" bindtap="privacyInfo">查看发送与隐私说明</view>
+          <view class="consent" bindtap="toggleConsent" aria-role="checkbox" aria-checked="{{consent}}">
+            <view class="tick {{consent?'checked':''}}"><image wx:if="{{consent}}" src="/assets/check.png" class="checkIcon"/></view>
+            <text class="grow">我已核对资料，同意发给商家用于联系、确认清单和配送。未收到回执时，本机将保留资料以便重试。</text>
+          </view>
+        </view>
+      </scroll-view>
+      <view wx:if="{{sendError}}" class="warning">{{sendError}}</view>
+      <view class="actionBar receiptBar">
+        <view class="btn outline" bindtap="close">返回清单</view>
+        <button class="btn" bindtap="submitList" disabled="{{sending}}">{{sending?'正在发送…':(receipt.pending?'重试原清单':'发送给商家')}}</button>
       </view>
     </view>
   </block>

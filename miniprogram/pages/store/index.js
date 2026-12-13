@@ -1,4 +1,6 @@
 const M = require('../../data/store')
+const Submit = require('../../data/submit')
+const blankDelivery=()=>({customer:'',phone:'',address:'',contact:''})
 const tabs = [
   {id:'home',name:'首页',icon:'home'}, {id:'category',name:'分类',icon:'grid'},
   {id:'cart',name:'购物车',icon:'cart'}, {id:'me',name:'个人中心',icon:'user'}
@@ -7,11 +9,20 @@ const slides = [
   {id:'color',image:'hero',en:'HAIR COLOR',title:'经典染发系列',sub:(M.itemFor.color?M.itemFor.color.size:'')+'   ·   沙龙专业染膏',action:'挑选色号'},
   {id:'gel',image:'gel',en:'GEL POLISH',title:'光疗甲油胶',sub:'从日常裸色到浓郁酒红',action:'挑选色号'},
   {id:'oil',image:'oil',en:'HAIR CARE',title:'沙龙护发精油',sub:'发尾护理与造型系列',action:'查看商品'}
-].filter(s=>M.itemFor[s.id] && !M.itemFor[s.id].soldOut)
-const sections={all:'全部商品',favorites:'我的收藏',history:'历史清单',search:'搜索商品',help:'选品须知'}
+].filter(s=>M.itemFor[s.id] && !M.itemFor[s.id].soldOut).map(s=>Object.assign({},s,{title:M.itemFor[s.id].name}))
+const sections={all:'全部商品',favorites:'我的收藏',history:'历史清单',search:'搜索商品',help:'选品须知',privacy:'隐私与本机记录'}
 const available=M.items.filter(p=>!p.soldOut)
 const marked=available.filter(p=>p.featured)
 const featured=marked.length?marked:available.slice(0,6)
+const zones=M.categories.filter(c=>c.groups.length)
+const words=[]
+// 每个专区轮流选取有商品的分类，避免改名、下架后热词失效。
+for(let i=0;words.length<8 && zones.some(z=>z.groups[i]);i++) {
+  for(const z of zones) {
+    const g=z.groups[i]
+    if(g && words.length<8 && !words.includes(g.name)) words.push(g.name)
+  }
+}
 const key='lymea.shop.v1'
 const dataOf=e=>e.currentTarget.dataset
 const toast=t=>wx.showToast({title:t,icon:'none',duration:1850})
@@ -36,8 +47,8 @@ function rowsForPanel(options,query,onlyPicked) {
 }
 Page({
   data:{
-    tabs,slides,slide:0,tab:'home',sub:'',title:'首页',categories:M.categories,category:'hair',group:'all',groups:[],shelves:[],
-    query:'',words:['染漂','6.0','双氧奶','甲油胶','脱毛蜡','洗护','美容工具','一次性用品'],
+    tabs,slides,slide:0,tab:'home',sub:'',title:'首页',categories:zones,category:zones.length?zones[0].id:'hair',group:'all',groups:[],shelves:[],
+    query:'',words,gridTop:0,delivery:blankDelivery(),service:null,sending:false,consent:false,sendError:'',
     cards:[],catTop:0,railTop:0,optionTop:0,cart:M.describe([]),favs:[],history:[],panel:'',detail:null,choice:null,
     receipt:null,shareCode:'',preview:false,top:0,barHeight:52,remark:'',storageIssue:false
   },
@@ -52,23 +63,40 @@ Page({
     try { saved=wx.getStorageSync(key)||{} } catch(e) {storageIssue=true}
     this.rows=M.compact(saved.rows)
     const removed=Array.isArray(saved.rows) && this.rows.length!==saved.rows.length
-    const favs=Array.isArray(saved.favs)?saved.favs.filter(id=>typeof id==='string' && M.itemFor[id]):[]
-    const history=Array.isArray(saved.history)?saved.history.filter(r=>r && typeof r.text==='string' && Array.isArray(r.rows)).slice(0,20):[]
-    this.setData({preview:!!wx.isPreview,top,barHeight,cart:M.describe(this.rows),favs,history,storageIssue})
-    if(removed)this.persist()
+    const favs=Array.isArray(saved.favs)?saved.favs.filter((id,i,all)=>typeof id==='string' && M.itemFor[id] && all.indexOf(id)===i):[]
+    const history=Array.isArray(saved.history)?saved.history.filter(r=>r && typeof r.text==='string' && r.text.trim() && Array.isArray(r.rows)).slice(0,20):[]
+    const service=Submit.settings()
+    let cleaned=false
+    for(const entry of history) {
+      if(entry.pending && !Submit.canRetry(entry,service)) {
+        delete entry.pending
+        entry.uncertain=true
+        cleaned=true
+      }
+    }
+    this.setData({service,preview:!!wx.isPreview,top,barHeight,cart:M.describe(this.rows),favs,history,storageIssue})
+    if(removed || cleaned)this.persist()
     this.refresh()
     // 从后台点开另一张微信分享卡片时，页面可能已存在。
     if(wx.onAppShow && wx.offAppShow) {
       this.handleEnter=entry=>{
         const q=entry.query||{}
         if(entry.path && entry.path!=='pages/store/index') return
-        if(q.s)this.receive(q.s)
-        else if(q.product && M.itemFor[q.product])this.openDetail(q.product)
+        const d=this.data
+        if(d.sending || d.panel==='delivery')return
+        if(q.s) {
+          if(d.panel==='receipt' && d.source==='received' && d.shareCode===q.s)return
+          this.receive(q.s)
+        } else if(typeof q.product==='string' && M.itemFor[q.product]) {
+          if(d.panel==='detail' && d.detail.id===q.product)return
+          this.openDetail(q.product)
+        }
       }
       wx.onAppShow(this.handleEnter)
     }
     if(args && args.s) this.receive(args.s)
-    else if(args && M.itemFor[args.product]) this.openDetail(args.product)
+    else if(args && typeof args.product==='string' && M.itemFor[args.product]) this.openDetail(args.product)
+    else if(args && args.product)toast('商品已下架，请重新选品')
     else if(removed)toast('已移除不可选规格，请核对购物车')
     else if(saved.revision && saved.revision!==M.revision && this.rows.length) toast('目录已更新，请核对购物车中的规格和价格')
   },
@@ -76,18 +104,19 @@ Page({
   onShareAppMessage(e) {
     const d=this.data
     if(e && e.from==='button' && d.panel==='receipt' && d.shareCode) {
-      return {title:'LYMÉA 选品清单 · '+d.receipt.kinds+' 种规格 / '+d.receipt.qty+' 件',path:'/pages/store/index?s='+d.shareCode,imageUrl:'/assets/hero.jpg'}
+      return {title:'LYMÉA 选品清单 · '+d.receipt.kinds+' 种规格 / '+d.receipt.qty+' 件',path:'/pages/store/index?s='+d.shareCode,imageUrl:'/assets/logo.png'}
     }
     if(d.panel==='detail' && d.detail) {
       return {title:'LYMÉA · '+d.detail.name+' '+d.detail.size,path:'/pages/store/index?product='+d.detail.id,imageUrl:'/assets/p'+d.detail.pic+'.jpg'}
     }
-    return {title:'LYMÉA PROFESSIONAL · 沙龙选品',path:'/pages/store/index',imageUrl:'/assets/hero.jpg'}
+    return {title:'LYMÉA PROFESSIONAL · 沙龙选品',path:'/pages/store/index',imageUrl:'/assets/logo.png'}
   },
   persist() {
     try {
       wx.setStorageSync(key,{rows:this.rows,favs:this.data.favs,history:this.data.history,revision:M.revision})
       if(this.data.storageIssue)this.setData({storageIssue:false})
-    } catch(e) {this.setData({storageIssue:true})}
+      return true
+    } catch(e) {this.setData({storageIssue:true});return false}
   },
   refresh() {
     const d=this.data
@@ -120,7 +149,7 @@ Page({
   },
   section(e) {
     const sub=dataOf(e).id
-    this.setData({sub,title:sections[sub],query:'',panel:''})
+    this.setData({sub,title:sections[sub],query:'',panel:'',gridTop:1},()=>wx.nextTick(()=>this.setData({gridTop:0})))
     this.refresh()
   },
   typing(e) {this.setData({query:e.detail.value});this.refresh()},
@@ -151,6 +180,7 @@ Page({
     if(wx.hideToast)wx.hideToast()
     const p=M.itemFor[id]
     if(!p) return
+    this.pendingOption=null
     const detail=Object.assign(card(p,this.data.favs),{unit:p.unit,desc:p.desc,multiple:p.opts.length>1,searchable:p.opts.length>5})
     const terms=this.data.sub==='search'?tokens(this.data.query):[]
     const opts=p.opts.map(o=>({spec:o.spec,color:o.color,key:o.key,soldOut:o.soldOut,priceText:o.priceText,
@@ -172,7 +202,9 @@ Page({
     if(!c || !c.options[i] || this.data.panel!=='detail')return
     const row=c.options[i]
     if(row.soldOut)return toast('该规格暂时缺货')
-    if(a.step==null && e.detail.value==='' && e.type==='input')return
+    // 清空后继续输入时保持焦点，避免原生 input 的 blur 晚于加购事件。
+    if(a.step==null && e.detail.value==='' && e.type==='input'){this.pendingOption=row.key;return}
+    if(this.pendingOption===row.key)this.pendingOption=null
     let next=a.step==='toggle'?(row.n?0:1):a.step!=null?row.n+Number(a.step):Number(e.detail.value)
     if(!Number.isFinite(next))next=0
     if(next>999)toast('每种规格最多 999 件')
@@ -185,6 +217,7 @@ Page({
   },
   add() {
     if(this.data.panel!=='detail' || !this.data.choice)return
+    if(this.pendingOption)return toast('请填写数量，取消选择请填 0')
     if(this.data.detail.soldOut)return toast('该商品暂时缺货')
     const rows=this.data.choice.options.filter(v=>v.n>0)
     if(!rows.length) return toast('请先选择规格和数量')
@@ -196,6 +229,7 @@ Page({
   },
   updateCart(rows) {
     this.rows=M.compact(rows)
+    if(this.pendingCart && !this.rows.some(v=>v.key===this.pendingCart))this.pendingCart=null
     this.setData({cart:M.describe(this.rows),remark:this.rows.length?this.data.remark:''})
     this.persist()
   },
@@ -209,7 +243,8 @@ Page({
   cartQty(e) {
     const a=dataOf(e),i=Number(a.i),v=this.rows[i]
     if(!v)return
-    if(a.step==null && e.detail.value==='')return
+    if(a.step==null && e.detail.value===''){this.pendingCart=v.key;return}
+    if(this.pendingCart===v.key)this.pendingCart=null
     const n=a.step==null?Number(e.detail.value):v.n+Number(a.step)
     if(n>999)toast('每种规格最多 999 件')
     const qty=Number.isFinite(n)?Math.min(999,Math.max(1,Math.floor(n))):1
@@ -218,7 +253,8 @@ Page({
   normalizeCart(e) {
     if(e.detail.value==='') {
       const i=Number(dataOf(e).i)
-      if(!this.rows[i])return
+      if(!this.rows[i] || this.rows[i].key!==this.pendingCart)return
+      this.pendingCart=null
       this.updateCart(this.rows.map((v,j)=>j===i?Object.assign({},v,{n:1}):v))
     }
   },
@@ -230,22 +266,103 @@ Page({
   },
   note(e) {this.setData({remark:e.detail.value.slice(0,100)})},
   checkout() {
+    if(this.pendingCart)return toast('请先填写购物车数量')
     if(!this.data.cart.qty)return toast('请先勾选商品')
     const receipt=M.summary(this.rows,this.data.remark.trim())
     receipt.date=timestamp()
     receipt.revision=M.revision
-    const history=[receipt].concat(this.data.history.filter(h=>h.text!==receipt.text)).slice(0,20)
+    const previous=this.data.history.find(h=>h.text===receipt.text && h.revision===M.revision)
+    if(previous && previous.pending)return this.showReceipt(previous,'old')
+    if(previous && (previous.sentId || previous.uncertain)) {
+      return wx.showModal({title:'已有相同清单',content:previous.sentId?'商家已收到清单 '+previous.sentId+'。如需再次补货，可生成新清单。':'原清单未取得回执，请先向商家核对，避免重复发送。',confirmText:'再次补货',cancelText:'查看原单',success:r=>{
+        if(r.confirm)this.saveDraft(receipt)
+        else this.showReceipt(previous,'old')
+      }})
+    }
+    this.saveDraft(receipt)
+  },
+  saveDraft(receipt) {
+    const history=[receipt].concat(this.data.history.filter(h=>h.sentId || h.pending || h.text!==receipt.text)).slice(0,20)
+    if(this.data.history.some(h=>h.pending && !history.includes(h)))return toast('请先处理历史清单中未收到回执的记录')
     this.setData({history})
     this.persist()
     this.showReceipt(receipt,'new')
   },
   showReceipt(receipt,source) {
-    const shareCode=(!receipt.note && receipt.revision===M.revision)?M.encode(receipt.rows):''
+    if(!receipt)return
+    const current=receipt.revision===M.revision
+    const intact=receipt.rows.length>0 && receipt.rows.every(r=>r && r.selected===true) && M.compact(receipt.rows).length===receipt.rows.length
+    const matches=current && intact && M.summary(receipt.rows,receipt.note).text===receipt.text
+    const shareCode=(!receipt.note && matches)?M.encode(receipt.rows):''
     if(wx.hideToast)wx.hideToast()
     const displayLines=receipt.text.split('\n').reduce((n,s)=>n+Math.max(1,Math.ceil(s.replace(/[^\x00-\xff]/g,'XX').length/44)),0)
     const receiptHeight=displayLines*49+223
-    const canReorder=!!receipt.rows.length && M.compact(receipt.rows).length===receipt.rows.length
-    this.setData({receipt,source,shareCode,receiptHeight,canReorder,panel:'receipt'})
+    const canReorder=intact && (!current || matches)
+    const retry=Submit.canRetry(receipt,this.data.service)
+    const canSend=!!(this.data.service && source!=='received' && !receipt.sentId && !receipt.uncertain && (receipt.pending?retry:matches))
+    this.setData({receipt,source,shareCode,receiptHeight,canReorder,outdated:source==='old' && !matches,canSend,panel:'receipt',sendError:''})
+  },
+  editDelivery() {
+    const d=this.data
+    if(!d.canSend || d.sending)return
+    const pending=d.receipt.pending
+    const delivery=blankDelivery()
+    if(pending) {
+      for(const field of Object.keys(delivery))delivery[field]=pending.data[field]
+    }
+    this.setData({delivery,consent:false,panel:'delivery',sendError:''})
+  },
+  deliveryInput(e) {
+    const field=dataOf(e).field
+    if(this.data.sending || this.data.receipt.pending || !Object.prototype.hasOwnProperty.call(blankDelivery(),field))return
+    const value=field==='address'?e.detail.value.replace(/[\r\n]+/g,' '):e.detail.value
+    this.setData({delivery:Object.assign({},this.data.delivery,{[field]:value}),sendError:''})
+  },
+  toggleConsent() {if(!this.data.sending)this.setData({consent:!this.data.consent,sendError:''})},
+  privacyInfo() {
+    wx.showModal({title:'发送与隐私说明',content:this.data.service.merchant+' 接收门店、收货人、电话、地址、规格、数量及备注，用于联系、核对报价和配送。请确认有权提供这些资料。未获回执时可在 48 小时内重试，收到回执或过期后下次打开时清除本机待重试资料。收件箱默认保留 90 天。查阅、更正或删除请联系 '+this.data.service.privacyContact+'。',showCancel:false})
+  },
+  replaceReceipt(next) {
+    const history=this.data.history.slice()
+    const i=history.findIndex(h=>h===this.data.receipt || (h.text===next.text && h.date===next.date && !h.sentId))
+    if(i===-1)return false
+    history[i]=next
+    this.setData({history,receipt:next})
+    return this.persist()
+  },
+  submitList() {
+    const d=this.data
+    if(d.sending || d.panel!=='delivery' || !d.canSend || !d.service)return
+    const error=Submit.validate(d.delivery)
+    if(error || !d.consent)return this.setData({sendError:error || '请阅读发送说明并确认后再发送'})
+    if(d.receipt.pending && !Submit.canRetry(d.receipt,d.service))return this.setData({sendError:'重试已过期，请先向商家核对。'})
+    if(d.receipt.rows.length>500)return this.setData({sendError:'一次最多发送 500 种规格，请返回购物车分批勾选。'})
+    const pending=d.receipt.pending || {apiBase:d.service.apiBase,time:Date.now(),data:Submit.prepare(d.receipt,d.delivery)}
+    const receipt=Object.assign({},d.receipt,{pending})
+    // 请求发出前先保存重试标识。即使中途退出，仍可用同一编号确认结果。
+    if(!this.replaceReceipt(receipt))return this.setData({sendError:'本机存储异常，本次未发出请求。请检查存储空间。'})
+    this.setData({sending:true,sendError:''})
+    Submit.send(pending.data,result=>{
+      this.setData({sending:false})
+      if(result.error) {
+        if(!result.retry) {
+          delete receipt.pending
+          this.replaceReceipt(receipt)
+        }
+        return this.setData({sendError:result.error})
+      }
+      delete receipt.pending
+      receipt.sentId=result.id
+      receipt.sentAt=result.createdAt
+      // 只移除本次已发送且数量未改的勾选项，保留其余购物车内容。
+      if(d.source==='new') {
+        this.rows=this.rows.filter(v=>!v.selected || !receipt.rows.some(r=>r.key===v.key && r.n===v.n))
+        this.setData({cart:M.describe(this.rows),remark:''})
+      }
+      const saved=this.replaceReceipt(receipt)
+      this.setData({delivery:blankDelivery(),consent:false,canSend:false,panel:'receipt',source:'sent'})
+      if(!saved)wx.showModal({title:'商家已收到',content:'请记下编号 '+result.id+'。本机存储异常，恢复后请清除本机记录。',showCancel:false})
+    })
   },
   viewHistory(e) {this.showReceipt(this.data.history[Number(dataOf(e).i)],'old')},
   receive(code) {
@@ -254,9 +371,11 @@ Page({
     this.showReceipt(Object.assign(M.summary(rows,''),{revision:M.revision}),'received')
   },
   copy() {
-    wx.setClipboardData({data:this.data.receipt.text,success:()=>toast('已复制，请粘贴到微信聊天'),fail:()=>toast('请长按清单文字手动复制')})
+    const prefix=this.data.outdated?'【历史清单，目录已更新，请按最新价格和库存重新核对】\n':''
+    wx.setClipboardData({data:prefix+this.data.receipt.text,success:()=>toast('已复制，请粘贴到聊天中发送'),fail:()=>toast('请长按清单文字手动复制')})
   },
   reorder() {
+    if(!this.data.canReorder)return toast('清单已更改或含缺货规格，请重新选品')
     const m=M.merge(this.rows,this.data.receipt.rows)
     if(m.error)return toast(m.error)
     this.updateCart(m.rows)
@@ -264,10 +383,31 @@ Page({
     toast('已加到购物车，请核对数量')
   },
   clearHistory() {
-    wx.showModal({title:'清空历史清单？',content:'将删除本机保存的选品记录，购物车会保留。',confirmColor:'#971d38',confirmText:'清空',success:r=>{
-      if(r.confirm){this.setData({history:[]});this.persist()}
+    wx.showModal({title:'清空历史清单？',content:'将删除本机记录及待重试资料，购物车和商家收到的清单不变。',confirmColor:'#971d38',confirmText:'清空',success:r=>{
+      if(r.confirm) {
+        const history=this.data.history
+        this.setData({history:[]})
+        if(!this.persist()){this.setData({history});toast('清除失败，请稍后重试')}
+      }
     }})
   },
-  close() {this.setData({panel:''})},
+  clearLocal() {
+    wx.showModal({title:'清除本机记录？',content:'将删除本机的收藏、购物车、历史清单及待重试资料。不会撤回已发给商家的内容。',confirmColor:'#971d38',confirmText:'清除',success:r=>{
+      if(!r.confirm)return
+      try {wx.removeStorageSync(key)} catch(e) {
+        this.setData({storageIssue:true})
+        return toast('清除失败，请稍后重试')
+      }
+      this.rows=[]
+      this.pendingCart=this.pendingOption=null
+      this.setData({history:[],favs:[],cart:M.describe([]),remark:'',storageIssue:false,receipt:null,shareCode:'',choice:null,detail:null,cards:[],shelves:[],panel:''})
+      toast('已清除本机记录')
+    }})
+  },
+  close() {
+    if(this.data.sending)return toast('清单发送中，请稍候')
+    if(this.data.panel==='delivery')return this.setData({panel:'receipt',delivery:blankDelivery(),consent:false,sendError:''})
+    this.setData({panel:'',receipt:null,shareCode:''})
+  },
   noop() {}
 })

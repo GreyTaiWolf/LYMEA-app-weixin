@@ -216,18 +216,20 @@
   function change(){
     updateHeading();updateRow(p);filter();validate();pending()
   }
-  function validData(allowEmpty=false){
-    const bad=d.products.find(item=>D.check(item,d,images).length)
+  function validData(includeHidden=false){
+    // 未完成的隐藏草稿不影响顾客版本，完整备份与批量编辑仍检查所有商品。
+    const source=includeHidden?d:{...d,products:d.products.filter(item=>!item.hidden)}
+    const bad=source.products.find(item=>D.check(item,source,images).length)
     if(bad){
       clearFilters();select(bad,true)
       const n=validate()
       n?.focus({preventScroll:true})
       n?.scrollIntoView({block:'center'})
-      toast(D.check(bad,d,images)[0].msg)
+      toast(D.check(bad,source,images)[0].msg)
       return null
     }
-    if(!allowEmpty&&!d.products.some(item=>!item.hidden)){toast('请先上架至少一款商品');return null}
-    return D.toCatalog(d)
+    if(!includeHidden&&!source.products.length){toast('请先上架至少一款商品');return null}
+    return D.toCatalog(source)
   }
   function drawPaths(){
     $('paths').replaceChildren()
@@ -473,22 +475,78 @@
     try {
       const stats=X.stats(data)
       const choices=el('div')
+      const size=bytes=>(bytes/1048576).toFixed(2)+' MiB'
+      const inputs={}
+      function field(id,title,placeholder,type='text'){
+        const label=el('label','exportField',title)
+        const node=el('input')
+        node.id=id
+        node.type=type
+        node.placeholder=placeholder
+        node.autocomplete='off'
+        node.spellcheck=false
+        node.autocapitalize='none'
+        node.oninput=()=>node.setCustomValidity('')
+        inputs[id]=node
+        label.append(node)
+        choices.append(label)
+      }
+      function project(catalog){
+        return X.zip(catalog,inputs.appid.value,{
+          apiBase:inputs.apiBase.value,merchant:inputs.merchant.value,privacyContact:inputs.privacyContact.value
+        })
+      }
+      $('modal').addEventListener('close',()=>{
+        for(const node of Object.values(inputs))node.value=''
+      },{once:true})
       const add=(id,name,sub,make,filename)=>{
         const btn=el('button','sheetChoice')
         btn.id=id
         btn.append(el('strong','',name),el('small','',sub))
         btn.onclick=()=>{
           try{download(make(data),filename);$('modal').close();toast('已请求下载 '+filename)}
-          catch(e){dialog('导出失败',e.message)}
+          catch(e){
+            const node=inputs[e.field]
+            if(!node)return dialog('导出失败',e.message)
+            node.setCustomValidity(e.message)
+            node.reportValidity()
+          }
         }
         choices.append(btn)
       }
-      add('web','顾客选品页 · HTML','包含商品图片和价格，下载后可直接在浏览器打开。',X.web,'LYMEA-选品体验.html')
-      add('zip','微信小程序 · ZIP','解压后导入微信开发者工具，填写 AppID 并测试。不会自动发布。',X.zip,'LYMEA-微信工程.zip')
-      const visible=d.products.filter(item=>!item.hidden).length
-      let info='上架 '+visible+' 款，已排除 '+(d.products.length-visible)+' 款隐藏商品。\n微信工程代码与图片约 '+(stats.bytes/1048576).toFixed(2)+' MB。'
-      if(stats.bytes>1900000)info+=' 工程较大，建议检查微信开发者工具的代码包体积，如有需要可精简图片或拆分。'
-      info+='\n需要继续编辑时，请另外下载「备份」。'
+      add('web','顾客选品页 · HTML','可离线打开，不向商家后台发送清单。',X.web,'LYMEA-选品体验.html')
+      choices.append(el('h3','exportTitle','微信工程配置'))
+      choices.append(el('small','','下方信息仅写入本次下载的 ZIP。请勿填写 AppSecret 或后台密码。'))
+      field('appid','小程序 AppID（选填）','wx 开头的 18 位 AppID')
+      field('apiBase','商家后台地址（选填）','https://域名/lymea','url')
+      choices.append(el('small','','地址留空时不启用后台提交。填写地址后，请同时填写商家主体和隐私联系邮箱。'))
+      field('merchant','商家主体名称（最多 80 字）','对外公示的完整名称')
+      field('privacyContact','隐私联系邮箱','用于接收顾客的隐私请求','email')
+      add('zip','微信小程序 · ZIP','解压后导入微信开发者工具。AppID 留空将使用测试占位值。',project,'LYMEA-微信工程.zip')
+      const visible=data.products.length
+      let info='上架 '+visible+' 款，已排除 '+(d.products.length-visible)+' 款隐藏商品。请另存「备份」以便继续编辑。\n微信工程代码与图片约 '+size(stats.bytes)+'，请在开发者工具核对实际包体。'
+      if(data.products.every(outOfStock))info+='\n全部上架商品均已售罄，顾客暂时无法选品。'
+      if(stats.large){
+        const warning=el('p','sizeWarning','工程较大，可压缩商品图后下载。只处理导出副本，原图和草稿会保留。')
+        warning.setAttribute('role','status')
+        const shrink=el('button','','压缩商品图')
+        shrink.id='shrink'
+        choices.append(warning,shrink)
+        shrink.onclick=async()=>{
+          shrink.disabled=true
+          shrink.textContent='正在压缩…'
+          try{
+            const result=await X.shrink(data)
+            shrink.remove()
+            warning.textContent=result.count?'已压缩 '+result.count+' 张，工程约 '+size(result.bytes)+'。':'未找到可进一步压缩的图片。'
+            if(result.large)warning.textContent+=' 工程仍较大，请考虑减少图片数量。'
+            if(result.count)add('compactZip','下载压缩图片版 · ZIP','导入后请在真机核对图片清晰度及包体。',()=>project(result.data),'LYMEA-微信工程-精简版.zip')
+          }catch{
+            shrink.remove()
+            warning.textContent='图片压缩失败，请检查图片或下载上方原版 ZIP。'
+          }
+        }
+      }
       dialog('导出最新目录',info,false,null,choices)
     }catch(e){dialog('暂时无法导出',e.message)}
   }

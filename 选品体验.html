@@ -4,6 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#ffffff">
+<link rel="icon" href="data:,">
 <title>LYMEA 美业选品</title>
 <style>
 :root{--rpx:calc(min(100vw,460px)/750);font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei","Noto Sans CJK SC",Arial,sans-serif;color:#202020;-webkit-text-size-adjust:100%}
@@ -244,6 +245,21 @@ button::after {border:0}
 .receiptBar .btn {flex:1}
 .receiptBar .outline {margin-right:calc(var(--rpx) * 19)}
 .copyIcon {width:calc(var(--rpx) * 35);height:calc(var(--rpx) * 35);margin-right:calc(var(--rpx) * 11)}
+.receiptBar .btn {font-size:calc(var(--rpx) * 26);min-width:0;padding:0 calc(var(--rpx) * 6)}
+.statusLine,.privacyLink {font-size:calc(var(--rpx) * 25);color:#941933;font-weight:600;margin-top:calc(var(--rpx) * 12)}
+.sent {padding:calc(var(--rpx) * 20) calc(var(--rpx) * 30);color:#246246;background:#ebf6f0;font-weight:600;font-size:calc(var(--rpx) * 26)}
+.delivery {height:calc(var(--rpx) * 750)}
+.deliveryBody {padding:0 calc(var(--rpx) * 32) calc(var(--rpx) * 24)}
+.field {display:flex;align-items:flex-start;padding:calc(var(--rpx) * 21) 0;border-bottom:calc(var(--rpx) * 1) solid #ede7e7;font-size:calc(var(--rpx) * 27);line-height:calc(var(--rpx) * 50)}
+.field .fieldLabel {width:calc(var(--rpx) * 154);flex:none;font-weight:600}
+.field input,.field textarea {flex:1;min-width:0;font-size:calc(var(--rpx) * 27);line-height:calc(var(--rpx) * 50);height:calc(var(--rpx) * 50);padding:0;box-sizing:border-box}
+.field .addressInput {height:calc(var(--rpx) * 145)}
+.privacyLink {padding:calc(var(--rpx) * 18) 0}
+.consent {display:flex;align-items:flex-start;color:#63595b;font-size:calc(var(--rpx) * 24);line-height:1.55}
+.consent .tick {margin-right:calc(var(--rpx) * 15);flex:none}
+.guide {overflow-wrap:anywhere}
+.totalText .cartPrice {white-space:normal;word-break:break-all}
+.heroTitle {max-width:calc(var(--rpx) * 355);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 @media (max-height:520px) {
   .sheet {max-height:91%}
   .detailPhoto {width:calc(var(--rpx) * 100);height:calc(var(--rpx) * 100)}
@@ -1194,6 +1210,9 @@ module.exports = /* LYMEA_JSON_BEGIN */
 }
 /* LYMEA_JSON_END */;
 
+},"data/config":function(module,exports,require){
+module.exports = {"apiBase":"","merchant":"","privacyContact":""}
+
 },"data/store":function(module,exports,require){
 // 商品、搜索、按规格合计及分享编码。金额只在显示时换算成欧元。
 const catalog = require('./catalog')
@@ -1207,19 +1226,30 @@ categories.forEach(zone=>zone.groups.forEach(group=>{
 }))
 const money = cents => '€' + (cents / 100).toFixed(2)
 const norm = v => String(v || '').toLowerCase().replace(/[,，]/g, '.').replace(/\s+/g,'')
+const units = {毫升:'ml',升:'l',千克:'kg',公斤:'kg',克:'g',毫米:'mm',厘米:'cm'}
+const unitAlias = v => v.replace(/(\d)(毫升|升|千克|公斤|克|毫米|厘米)/g,(_,n,u)=>n+units[u])
+const measurement = /^\d+(?:\.\d+)?(?:ml|l|kg|g|mm|cm|vol|%|片|卷|只|支|件)$/
+function matchesTerm(value,t) {
+  // “50 ml”不能命中“150 ml”，“5 mm”也不能命中“25 mm”。
+  if(!measurement.test(t))return value.indexOf(t)!==-1
+  value=unitAlias(value)
+  let i=value.indexOf(t)
+  while(i>0 && /[\d.]/.test(value[i-1]))i=value.indexOf(t,i+1)
+  return i>=0
+}
 const serial = v => norm(v).replace(/[-_./]/g,'')
 const validPrice = n => Number.isSafeInteger(n) && n > 0
 function matchesSku(code,t) {
   const part=serial(t)
   if(!code || !part)return false
   // 短数字通常是色号，而非货号尾数，避免 008 匹配到所有带 008 的货号。
-  if(/^[\d.]+$/.test(t) && part.length<5)return code===part
+  if(measurement.test(t) || (/^[\d.]+$/.test(t) && part.length<5))return code===part
   return code.indexOf(part)!==-1
 }
 const hints = {
   color:'染膏 染发剂 染发霜 颜色 tinta 有氨', 'color-free':'染膏 染发剂 无氨 无氨染膏 tinta',
   developer:'双氧水 氧化剂 氧化乳 ossigeno developer', gel:'指甲油 甲油 uv 美甲 光疗胶 半永久 色胶',
-  pomade:'男士 发泥', spray:'喷雾', mousse:'泡沫 摩丝 慕斯', refill:'10升 大包装 补充装',
+  pomade:'男士 发泥', spray:'喷雾', mousse:'泡沫 摩丝 慕斯', refill:'大包装 补充装',
   'powder-black':'炭黑 活性炭', oil:'精华油', file:'搓条 磨条', lamp:'烤灯 照灯'
 }
 const skus = []
@@ -1281,13 +1311,15 @@ function listZone(zoneId, groupId) {
 }
 function findItems(word) {
   const terms = String(word||'').trim().toLowerCase()
-    .replace(/(美发|美甲|脱毛|美容)区?[·/、›>\s]*(一次性用品|一次性|工具|耗材|染漂|洗护|造型)/g,'$1 $2')
-    .split(/\s+/).filter(Boolean).map(norm)
+    .replace(/(美发|美甲|脱毛|美容)区?[·/、›>\s]+/g,'$1 ')
+    .replace(/(\d)\s+(?=(?:ml|l|kg|g|mm|cm|vol)\b|%|毫升|升|千克|公斤|克|毫米|厘米|片|卷|只|支|件)/g,'$1')
+    .split(/\s+/).filter(Boolean).map(norm).map(unitAlias)
+  const queryCode=serial(word)
   return items.filter(p=>{
     const code=serial(p.sku)
-    if(code && serial(word)===code)return true
-    const remaining=terms.filter(t=>!matchesSku(code,t) && !p.search.some(v=>v.indexOf(t)!==-1))
-    return !remaining.length || p.opts.some(s=>remaining.every(t=>norm(s.spec).indexOf(t)!==-1))
+    if(code && queryCode===code)return true
+    const remaining=terms.filter(t=>!matchesSku(code,t) && !p.search.some(v=>matchesTerm(v,t)))
+    return !remaining.length || p.opts.some(s=>remaining.every(t=>matchesTerm(norm(s.spec),t)))
   })
 }
 function validQty(v) { return Number.isInteger(v) && v>0 && v<=999 }
@@ -1297,6 +1329,8 @@ function compact(rows) {
   const list=[]
   rows.forEach(v=>{
     if(!v || typeof v.key!=='string' || !byKey[v.key] || byKey[v.key].soldOut || !validQty(v.n) || seen[v.key]) return
+    // 旧版未保存勾选字段，沿用默认勾选。损坏的值不能误当成 true。
+    if(v.selected!==undefined && typeof v.selected!=='boolean')return
     seen[v.key]=true
     list.push({key:v.key,n:v.n,selected:v.selected!==false})
   })
@@ -1305,10 +1339,12 @@ function compact(rows) {
 // 整批添加。如果有任何一项超过 999 或失效，不提交部分结果。
 function merge(rows,add) {
   const next=compact(rows)
-  if(Array.isArray(add) && add.some(v=>v && byKey[v.key] && byKey[v.key].soldOut))return {error:'清单中有缺货规格，请重新选品'}
+  if(Array.isArray(add) && add.some(v=>v && typeof v.key==='string' && byKey[v.key] && byKey[v.key].soldOut))return {error:'清单中有缺货规格，请重新选品'}
   if(!Array.isArray(add) || !add.length || compact(add).length!==add.length) return {error:'清单中有已更改的规格，请重新选品'}
+  const existing=Object.create(null)
+  next.forEach(row=>{existing[row.key]=row})
   for(let i=0;i<add.length;i++) {
-    const v=add[i], old=next.find(r=>r.key===v.key)
+    const v=add[i], old=existing[v.key]
     if(!old) next.push({key:v.key,n:v.n,selected:true})
     else {
       if(old.n+v.n>999) return {error:'同一规格最多选 999 件，请先调整购物车'}
@@ -1334,6 +1370,7 @@ function describe(rows) {
 }
 function summary(rows,note) {
   const r=describe(rows)
+  const remark=typeof note==='string'?note.trim().slice(0,100).replace(/[\ud800-\udbff]$/,''):''
   const text=['LYMÉA PROFESSIONAL · 选品清单', '您好，请帮我确认以下商品的库存和报价。']
   r.chosen.forEach((v,i)=>{
     const heading=(i+1)+'. '+v.name+(v.sku?' ['+v.sku+']\n    ':' ')
@@ -1342,9 +1379,9 @@ function summary(rows,note) {
   text.push('共 '+r.chosen.length+' 种规格，'+r.qty+' 件')
   if(r.chosen.length>r.unknown) text.push((r.unknown?'已标价小计 ':'参考合计 ')+money(r.sum))
   if(r.unknown) text.push('待询价 '+r.unknown+' 项')
-  if(note) text.push('备注　'+String(note).trim().slice(0,100))
+  if(remark) text.push('备注　'+remark)
   text.push('价格、优惠和运费以商家确认为准。')
-  return {rows:compact(r.chosen),text:text.join('\n'),qty:r.qty,kinds:r.chosen.length,head:r.chosen.map(x=>x.name).filter((v,i,a)=>a.indexOf(v)===i).slice(0,3).join('、'),note:note||''}
+  return {rows:compact(r.chosen),text:text.join('\n'),qty:r.qty,kinds:r.chosen.length,head:r.chosen.map(x=>x.name).filter((v,i,a)=>a.indexOf(v)===i).slice(0,3).join('、'),note:remark}
 }
 // 分享时只传 SKU 顺序号及数量。按目录指纹拒绝不兼容版本，接收方再按当前目录计算。
 // 校验只用来检测损坏或版本不同。分享清单仅表达采购意向，不具有订单效力。
@@ -1360,8 +1397,9 @@ const revision=hash(JSON.stringify(items.map(p=>[
 ])))
 const two=n=>('0'+n.toString(36)).slice(-2)
 function encode(rows) {
-  if(!Array.isArray(rows) || compact(rows).length!==rows.length)return ''
-  const valid=compact(rows).filter(x=>x.selected)
+  const clean=compact(rows)
+  if(!Array.isArray(rows) || clean.length!==rows.length)return ''
+  const valid=clean.filter(x=>x.selected)
   if(!valid.length || valid.length>100 || valid.some(r=>byKey[r.key].code>1295)) return ''
   const s=valid.map(v=>two(byKey[v.key].code)+two(v.n)).join('')
   return hash(revision+'.'+s)+'_'+s
@@ -1379,8 +1417,78 @@ function decode(s) {
 }
 module.exports={categories,items,itemFor,listZone,findItems,byKey,merge,compact,describe,summary,encode,decode,money,revision}
 
+},"data/submit":function(module,exports,require){
+// 收件箱只接收规格、数量、门店标识及备注。金额、库存和清单号由服务端确定。
+const config=require('./config')
+function settings() {
+  if(wx.isPreview)return wx.localDemo || null
+  if(config.apiBase==='http://127.0.0.1:4188/lymea') {
+    try {
+      if(wx.getDeviceInfo().platform==='devtools' && wx.getAccountInfoSync().miniProgram.envVersion==='develop') {
+        return {apiBase:config.apiBase,merchant:'本机测试收件箱',privacyContact:'仅供测试，请勿填写真实资料',demo:true}
+      }
+    } catch(e) { /* 不在真机上使用开发机地址 */ }
+    return null
+  }
+  if(!config.apiBase || !config.merchant || !config.privacyContact)return null
+  return /^https:\/\/[a-z0-9.-]+\/lymea$/i.test(config.apiBase) ? config : null
+}
+function validate(d) {
+  if(!d.customer.trim() || d.customer.trim().length>40)return '请填写门店名称'
+  if(d.phone.length>40 || !/^\+?[\d ().-]+$/.test(d.phone.trim()) || !/^\d{7,15}$/.test(d.phone.replace(/\D/g,'')))return '请核对联系电话，建议带国家区号'
+  if(d.address.trim().length<5 || d.address.length>200)return '请填完整的收货地址，包括邮编和城市'
+  if(d.contact.length>40)return '收货人请控制在 40 字内'
+  return ''
+}
+function prepare(receipt,delivery) {
+  return {
+    requestId:Date.now().toString(36)+'-'+Math.random().toString(36).slice(2)+'-'+Math.random().toString(36).slice(2),
+    revision:receipt.revision,rows:receipt.rows.map(v=>({key:v.key,n:v.n})),
+    customer:delivery.customer.trim(),phone:delivery.phone.trim(),address:delivery.address.trim(),
+    contact:delivery.contact.trim(),note:receipt.note,consent:true
+  }
+}
+function send(data,done) {
+  const cfg=settings()
+  if(!cfg)return done({error:'尚未配置接收服务，请复制清单联系商家。'})
+  const unknown=()=>done({retry:true,error:'还未收到回执。请重试原清单，避免重复发送。'})
+  try {
+    wx.request({
+      url:cfg.apiBase+'/api/lists',method:'POST',timeout:15000,
+      header:{'content-type':'application/json'},data,
+      success(res) {
+        const body=res.data || {}
+        if((res.statusCode===200 || res.statusCode===201) && typeof body.id==='string' && body.id && typeof body.createdAt==='string') {
+          return done({id:body.id,createdAt:body.createdAt})
+        }
+        if(res.statusCode===429)return done({retry:true,error:'操作较频繁，请稍后重试原清单。'})
+        if([400,409,413,422].includes(res.statusCode) && typeof body.error==='string') {
+          return done({error:body.error})
+        }
+        unknown()
+      },
+      fail:unknown
+    })
+  } catch(e) {unknown()}
+}
+function canRetry(receipt,service) {
+  const pending=receipt.pending
+  if(!service || !pending || pending.apiBase!==service.apiBase || !pending.data)return false
+  if(!Number.isFinite(pending.time) || Date.now()-pending.time>48*3600000 || pending.time>Date.now()+60000)return false
+  const data=pending.data
+  if(!['customer','address','phone','contact'].every(k=>typeof data[k]==='string') || validate(data))return false
+  if(!/^[a-zA-Z0-9_-]{16,80}$/.test(data.requestId) || !data.consent || data.revision!==receipt.revision || data.note!==receipt.note)return false
+  return Array.isArray(data.rows) && data.rows.length===receipt.rows.length && data.rows.every((row,i)=>{
+    const saved=receipt.rows[i]
+    return row && saved && row.key===saved.key && row.n===saved.n && saved.selected===true
+  })
+}
+module.exports={settings,validate,prepare,send,canRetry}
+
 },"pages/store/index":function(module,exports,require){
 const M = require('../../data/store')
+const Submit = require('../../data/submit')
+const blankDelivery=()=>({customer:'',phone:'',address:'',contact:''})
 const tabs = [
   {id:'home',name:'首页',icon:'home'}, {id:'category',name:'分类',icon:'grid'},
   {id:'cart',name:'购物车',icon:'cart'}, {id:'me',name:'个人中心',icon:'user'}
@@ -1389,11 +1497,20 @@ const slides = [
   {id:'color',image:'hero',en:'HAIR COLOR',title:'经典染发系列',sub:(M.itemFor.color?M.itemFor.color.size:'')+'   ·   沙龙专业染膏',action:'挑选色号'},
   {id:'gel',image:'gel',en:'GEL POLISH',title:'光疗甲油胶',sub:'从日常裸色到浓郁酒红',action:'挑选色号'},
   {id:'oil',image:'oil',en:'HAIR CARE',title:'沙龙护发精油',sub:'发尾护理与造型系列',action:'查看商品'}
-].filter(s=>M.itemFor[s.id] && !M.itemFor[s.id].soldOut)
-const sections={all:'全部商品',favorites:'我的收藏',history:'历史清单',search:'搜索商品',help:'选品须知'}
+].filter(s=>M.itemFor[s.id] && !M.itemFor[s.id].soldOut).map(s=>Object.assign({},s,{title:M.itemFor[s.id].name}))
+const sections={all:'全部商品',favorites:'我的收藏',history:'历史清单',search:'搜索商品',help:'选品须知',privacy:'隐私与本机记录'}
 const available=M.items.filter(p=>!p.soldOut)
 const marked=available.filter(p=>p.featured)
 const featured=marked.length?marked:available.slice(0,6)
+const zones=M.categories.filter(c=>c.groups.length)
+const words=[]
+// 每个专区轮流选取有商品的分类，避免改名、下架后热词失效。
+for(let i=0;words.length<8 && zones.some(z=>z.groups[i]);i++) {
+  for(const z of zones) {
+    const g=z.groups[i]
+    if(g && words.length<8 && !words.includes(g.name)) words.push(g.name)
+  }
+}
 const key='lymea.shop.v1'
 const dataOf=e=>e.currentTarget.dataset
 const toast=t=>wx.showToast({title:t,icon:'none',duration:1850})
@@ -1418,8 +1535,8 @@ function rowsForPanel(options,query,onlyPicked) {
 }
 Page({
   data:{
-    tabs,slides,slide:0,tab:'home',sub:'',title:'首页',categories:M.categories,category:'hair',group:'all',groups:[],shelves:[],
-    query:'',words:['染漂','6.0','双氧奶','甲油胶','脱毛蜡','洗护','美容工具','一次性用品'],
+    tabs,slides,slide:0,tab:'home',sub:'',title:'首页',categories:zones,category:zones.length?zones[0].id:'hair',group:'all',groups:[],shelves:[],
+    query:'',words,gridTop:0,delivery:blankDelivery(),service:null,sending:false,consent:false,sendError:'',
     cards:[],catTop:0,railTop:0,optionTop:0,cart:M.describe([]),favs:[],history:[],panel:'',detail:null,choice:null,
     receipt:null,shareCode:'',preview:false,top:0,barHeight:52,remark:'',storageIssue:false
   },
@@ -1434,23 +1551,40 @@ Page({
     try { saved=wx.getStorageSync(key)||{} } catch(e) {storageIssue=true}
     this.rows=M.compact(saved.rows)
     const removed=Array.isArray(saved.rows) && this.rows.length!==saved.rows.length
-    const favs=Array.isArray(saved.favs)?saved.favs.filter(id=>typeof id==='string' && M.itemFor[id]):[]
-    const history=Array.isArray(saved.history)?saved.history.filter(r=>r && typeof r.text==='string' && Array.isArray(r.rows)).slice(0,20):[]
-    this.setData({preview:!!wx.isPreview,top,barHeight,cart:M.describe(this.rows),favs,history,storageIssue})
-    if(removed)this.persist()
+    const favs=Array.isArray(saved.favs)?saved.favs.filter((id,i,all)=>typeof id==='string' && M.itemFor[id] && all.indexOf(id)===i):[]
+    const history=Array.isArray(saved.history)?saved.history.filter(r=>r && typeof r.text==='string' && r.text.trim() && Array.isArray(r.rows)).slice(0,20):[]
+    const service=Submit.settings()
+    let cleaned=false
+    for(const entry of history) {
+      if(entry.pending && !Submit.canRetry(entry,service)) {
+        delete entry.pending
+        entry.uncertain=true
+        cleaned=true
+      }
+    }
+    this.setData({service,preview:!!wx.isPreview,top,barHeight,cart:M.describe(this.rows),favs,history,storageIssue})
+    if(removed || cleaned)this.persist()
     this.refresh()
     // 从后台点开另一张微信分享卡片时，页面可能已存在。
     if(wx.onAppShow && wx.offAppShow) {
       this.handleEnter=entry=>{
         const q=entry.query||{}
         if(entry.path && entry.path!=='pages/store/index') return
-        if(q.s)this.receive(q.s)
-        else if(q.product && M.itemFor[q.product])this.openDetail(q.product)
+        const d=this.data
+        if(d.sending || d.panel==='delivery')return
+        if(q.s) {
+          if(d.panel==='receipt' && d.source==='received' && d.shareCode===q.s)return
+          this.receive(q.s)
+        } else if(typeof q.product==='string' && M.itemFor[q.product]) {
+          if(d.panel==='detail' && d.detail.id===q.product)return
+          this.openDetail(q.product)
+        }
       }
       wx.onAppShow(this.handleEnter)
     }
     if(args && args.s) this.receive(args.s)
-    else if(args && M.itemFor[args.product]) this.openDetail(args.product)
+    else if(args && typeof args.product==='string' && M.itemFor[args.product]) this.openDetail(args.product)
+    else if(args && args.product)toast('商品已下架，请重新选品')
     else if(removed)toast('已移除不可选规格，请核对购物车')
     else if(saved.revision && saved.revision!==M.revision && this.rows.length) toast('目录已更新，请核对购物车中的规格和价格')
   },
@@ -1458,18 +1592,19 @@ Page({
   onShareAppMessage(e) {
     const d=this.data
     if(e && e.from==='button' && d.panel==='receipt' && d.shareCode) {
-      return {title:'LYMÉA 选品清单 · '+d.receipt.kinds+' 种规格 / '+d.receipt.qty+' 件',path:'/pages/store/index?s='+d.shareCode,imageUrl:'/assets/hero.jpg'}
+      return {title:'LYMÉA 选品清单 · '+d.receipt.kinds+' 种规格 / '+d.receipt.qty+' 件',path:'/pages/store/index?s='+d.shareCode,imageUrl:'/assets/logo.png'}
     }
     if(d.panel==='detail' && d.detail) {
       return {title:'LYMÉA · '+d.detail.name+' '+d.detail.size,path:'/pages/store/index?product='+d.detail.id,imageUrl:'/assets/p'+d.detail.pic+'.jpg'}
     }
-    return {title:'LYMÉA PROFESSIONAL · 沙龙选品',path:'/pages/store/index',imageUrl:'/assets/hero.jpg'}
+    return {title:'LYMÉA PROFESSIONAL · 沙龙选品',path:'/pages/store/index',imageUrl:'/assets/logo.png'}
   },
   persist() {
     try {
       wx.setStorageSync(key,{rows:this.rows,favs:this.data.favs,history:this.data.history,revision:M.revision})
       if(this.data.storageIssue)this.setData({storageIssue:false})
-    } catch(e) {this.setData({storageIssue:true})}
+      return true
+    } catch(e) {this.setData({storageIssue:true});return false}
   },
   refresh() {
     const d=this.data
@@ -1502,7 +1637,7 @@ Page({
   },
   section(e) {
     const sub=dataOf(e).id
-    this.setData({sub,title:sections[sub],query:'',panel:''})
+    this.setData({sub,title:sections[sub],query:'',panel:'',gridTop:1},()=>wx.nextTick(()=>this.setData({gridTop:0})))
     this.refresh()
   },
   typing(e) {this.setData({query:e.detail.value});this.refresh()},
@@ -1533,6 +1668,7 @@ Page({
     if(wx.hideToast)wx.hideToast()
     const p=M.itemFor[id]
     if(!p) return
+    this.pendingOption=null
     const detail=Object.assign(card(p,this.data.favs),{unit:p.unit,desc:p.desc,multiple:p.opts.length>1,searchable:p.opts.length>5})
     const terms=this.data.sub==='search'?tokens(this.data.query):[]
     const opts=p.opts.map(o=>({spec:o.spec,color:o.color,key:o.key,soldOut:o.soldOut,priceText:o.priceText,
@@ -1554,7 +1690,9 @@ Page({
     if(!c || !c.options[i] || this.data.panel!=='detail')return
     const row=c.options[i]
     if(row.soldOut)return toast('该规格暂时缺货')
-    if(a.step==null && e.detail.value==='' && e.type==='input')return
+    // 清空后继续输入时保持焦点，避免原生 input 的 blur 晚于加购事件。
+    if(a.step==null && e.detail.value==='' && e.type==='input'){this.pendingOption=row.key;return}
+    if(this.pendingOption===row.key)this.pendingOption=null
     let next=a.step==='toggle'?(row.n?0:1):a.step!=null?row.n+Number(a.step):Number(e.detail.value)
     if(!Number.isFinite(next))next=0
     if(next>999)toast('每种规格最多 999 件')
@@ -1567,6 +1705,7 @@ Page({
   },
   add() {
     if(this.data.panel!=='detail' || !this.data.choice)return
+    if(this.pendingOption)return toast('请填写数量，取消选择请填 0')
     if(this.data.detail.soldOut)return toast('该商品暂时缺货')
     const rows=this.data.choice.options.filter(v=>v.n>0)
     if(!rows.length) return toast('请先选择规格和数量')
@@ -1578,6 +1717,7 @@ Page({
   },
   updateCart(rows) {
     this.rows=M.compact(rows)
+    if(this.pendingCart && !this.rows.some(v=>v.key===this.pendingCart))this.pendingCart=null
     this.setData({cart:M.describe(this.rows),remark:this.rows.length?this.data.remark:''})
     this.persist()
   },
@@ -1591,7 +1731,8 @@ Page({
   cartQty(e) {
     const a=dataOf(e),i=Number(a.i),v=this.rows[i]
     if(!v)return
-    if(a.step==null && e.detail.value==='')return
+    if(a.step==null && e.detail.value===''){this.pendingCart=v.key;return}
+    if(this.pendingCart===v.key)this.pendingCart=null
     const n=a.step==null?Number(e.detail.value):v.n+Number(a.step)
     if(n>999)toast('每种规格最多 999 件')
     const qty=Number.isFinite(n)?Math.min(999,Math.max(1,Math.floor(n))):1
@@ -1600,7 +1741,8 @@ Page({
   normalizeCart(e) {
     if(e.detail.value==='') {
       const i=Number(dataOf(e).i)
-      if(!this.rows[i])return
+      if(!this.rows[i] || this.rows[i].key!==this.pendingCart)return
+      this.pendingCart=null
       this.updateCart(this.rows.map((v,j)=>j===i?Object.assign({},v,{n:1}):v))
     }
   },
@@ -1612,22 +1754,103 @@ Page({
   },
   note(e) {this.setData({remark:e.detail.value.slice(0,100)})},
   checkout() {
+    if(this.pendingCart)return toast('请先填写购物车数量')
     if(!this.data.cart.qty)return toast('请先勾选商品')
     const receipt=M.summary(this.rows,this.data.remark.trim())
     receipt.date=timestamp()
     receipt.revision=M.revision
-    const history=[receipt].concat(this.data.history.filter(h=>h.text!==receipt.text)).slice(0,20)
+    const previous=this.data.history.find(h=>h.text===receipt.text && h.revision===M.revision)
+    if(previous && previous.pending)return this.showReceipt(previous,'old')
+    if(previous && (previous.sentId || previous.uncertain)) {
+      return wx.showModal({title:'已有相同清单',content:previous.sentId?'商家已收到清单 '+previous.sentId+'。如需再次补货，可生成新清单。':'原清单未取得回执，请先向商家核对，避免重复发送。',confirmText:'再次补货',cancelText:'查看原单',success:r=>{
+        if(r.confirm)this.saveDraft(receipt)
+        else this.showReceipt(previous,'old')
+      }})
+    }
+    this.saveDraft(receipt)
+  },
+  saveDraft(receipt) {
+    const history=[receipt].concat(this.data.history.filter(h=>h.sentId || h.pending || h.text!==receipt.text)).slice(0,20)
+    if(this.data.history.some(h=>h.pending && !history.includes(h)))return toast('请先处理历史清单中未收到回执的记录')
     this.setData({history})
     this.persist()
     this.showReceipt(receipt,'new')
   },
   showReceipt(receipt,source) {
-    const shareCode=(!receipt.note && receipt.revision===M.revision)?M.encode(receipt.rows):''
+    if(!receipt)return
+    const current=receipt.revision===M.revision
+    const intact=receipt.rows.length>0 && receipt.rows.every(r=>r && r.selected===true) && M.compact(receipt.rows).length===receipt.rows.length
+    const matches=current && intact && M.summary(receipt.rows,receipt.note).text===receipt.text
+    const shareCode=(!receipt.note && matches)?M.encode(receipt.rows):''
     if(wx.hideToast)wx.hideToast()
     const displayLines=receipt.text.split('\n').reduce((n,s)=>n+Math.max(1,Math.ceil(s.replace(/[^\x00-\xff]/g,'XX').length/44)),0)
     const receiptHeight=displayLines*49+223
-    const canReorder=!!receipt.rows.length && M.compact(receipt.rows).length===receipt.rows.length
-    this.setData({receipt,source,shareCode,receiptHeight,canReorder,panel:'receipt'})
+    const canReorder=intact && (!current || matches)
+    const retry=Submit.canRetry(receipt,this.data.service)
+    const canSend=!!(this.data.service && source!=='received' && !receipt.sentId && !receipt.uncertain && (receipt.pending?retry:matches))
+    this.setData({receipt,source,shareCode,receiptHeight,canReorder,outdated:source==='old' && !matches,canSend,panel:'receipt',sendError:''})
+  },
+  editDelivery() {
+    const d=this.data
+    if(!d.canSend || d.sending)return
+    const pending=d.receipt.pending
+    const delivery=blankDelivery()
+    if(pending) {
+      for(const field of Object.keys(delivery))delivery[field]=pending.data[field]
+    }
+    this.setData({delivery,consent:false,panel:'delivery',sendError:''})
+  },
+  deliveryInput(e) {
+    const field=dataOf(e).field
+    if(this.data.sending || this.data.receipt.pending || !Object.prototype.hasOwnProperty.call(blankDelivery(),field))return
+    const value=field==='address'?e.detail.value.replace(/[\r\n]+/g,' '):e.detail.value
+    this.setData({delivery:Object.assign({},this.data.delivery,{[field]:value}),sendError:''})
+  },
+  toggleConsent() {if(!this.data.sending)this.setData({consent:!this.data.consent,sendError:''})},
+  privacyInfo() {
+    wx.showModal({title:'发送与隐私说明',content:this.data.service.merchant+' 接收门店、收货人、电话、地址、规格、数量及备注，用于联系、核对报价和配送。请确认有权提供这些资料。未获回执时可在 48 小时内重试，收到回执或过期后下次打开时清除本机待重试资料。收件箱默认保留 90 天。查阅、更正或删除请联系 '+this.data.service.privacyContact+'。',showCancel:false})
+  },
+  replaceReceipt(next) {
+    const history=this.data.history.slice()
+    const i=history.findIndex(h=>h===this.data.receipt || (h.text===next.text && h.date===next.date && !h.sentId))
+    if(i===-1)return false
+    history[i]=next
+    this.setData({history,receipt:next})
+    return this.persist()
+  },
+  submitList() {
+    const d=this.data
+    if(d.sending || d.panel!=='delivery' || !d.canSend || !d.service)return
+    const error=Submit.validate(d.delivery)
+    if(error || !d.consent)return this.setData({sendError:error || '请阅读发送说明并确认后再发送'})
+    if(d.receipt.pending && !Submit.canRetry(d.receipt,d.service))return this.setData({sendError:'重试已过期，请先向商家核对。'})
+    if(d.receipt.rows.length>500)return this.setData({sendError:'一次最多发送 500 种规格，请返回购物车分批勾选。'})
+    const pending=d.receipt.pending || {apiBase:d.service.apiBase,time:Date.now(),data:Submit.prepare(d.receipt,d.delivery)}
+    const receipt=Object.assign({},d.receipt,{pending})
+    // 请求发出前先保存重试标识。即使中途退出，仍可用同一编号确认结果。
+    if(!this.replaceReceipt(receipt))return this.setData({sendError:'本机存储异常，本次未发出请求。请检查存储空间。'})
+    this.setData({sending:true,sendError:''})
+    Submit.send(pending.data,result=>{
+      this.setData({sending:false})
+      if(result.error) {
+        if(!result.retry) {
+          delete receipt.pending
+          this.replaceReceipt(receipt)
+        }
+        return this.setData({sendError:result.error})
+      }
+      delete receipt.pending
+      receipt.sentId=result.id
+      receipt.sentAt=result.createdAt
+      // 只移除本次已发送且数量未改的勾选项，保留其余购物车内容。
+      if(d.source==='new') {
+        this.rows=this.rows.filter(v=>!v.selected || !receipt.rows.some(r=>r.key===v.key && r.n===v.n))
+        this.setData({cart:M.describe(this.rows),remark:''})
+      }
+      const saved=this.replaceReceipt(receipt)
+      this.setData({delivery:blankDelivery(),consent:false,canSend:false,panel:'receipt',source:'sent'})
+      if(!saved)wx.showModal({title:'商家已收到',content:'请记下编号 '+result.id+'。本机存储异常，恢复后请清除本机记录。',showCancel:false})
+    })
   },
   viewHistory(e) {this.showReceipt(this.data.history[Number(dataOf(e).i)],'old')},
   receive(code) {
@@ -1636,9 +1859,11 @@ Page({
     this.showReceipt(Object.assign(M.summary(rows,''),{revision:M.revision}),'received')
   },
   copy() {
-    wx.setClipboardData({data:this.data.receipt.text,success:()=>toast('已复制，请粘贴到微信聊天'),fail:()=>toast('请长按清单文字手动复制')})
+    const prefix=this.data.outdated?'【历史清单，目录已更新，请按最新价格和库存重新核对】\n':''
+    wx.setClipboardData({data:prefix+this.data.receipt.text,success:()=>toast('已复制，请粘贴到聊天中发送'),fail:()=>toast('请长按清单文字手动复制')})
   },
   reorder() {
+    if(!this.data.canReorder)return toast('清单已更改或含缺货规格，请重新选品')
     const m=M.merge(this.rows,this.data.receipt.rows)
     if(m.error)return toast(m.error)
     this.updateCart(m.rows)
@@ -1646,16 +1871,37 @@ Page({
     toast('已加到购物车，请核对数量')
   },
   clearHistory() {
-    wx.showModal({title:'清空历史清单？',content:'将删除本机保存的选品记录，购物车会保留。',confirmColor:'#971d38',confirmText:'清空',success:r=>{
-      if(r.confirm){this.setData({history:[]});this.persist()}
+    wx.showModal({title:'清空历史清单？',content:'将删除本机记录及待重试资料，购物车和商家收到的清单不变。',confirmColor:'#971d38',confirmText:'清空',success:r=>{
+      if(r.confirm) {
+        const history=this.data.history
+        this.setData({history:[]})
+        if(!this.persist()){this.setData({history});toast('清除失败，请稍后重试')}
+      }
     }})
   },
-  close() {this.setData({panel:''})},
+  clearLocal() {
+    wx.showModal({title:'清除本机记录？',content:'将删除本机的收藏、购物车、历史清单及待重试资料。不会撤回已发给商家的内容。',confirmColor:'#971d38',confirmText:'清除',success:r=>{
+      if(!r.confirm)return
+      try {wx.removeStorageSync(key)} catch(e) {
+        this.setData({storageIssue:true})
+        return toast('清除失败，请稍后重试')
+      }
+      this.rows=[]
+      this.pendingCart=this.pendingOption=null
+      this.setData({history:[],favs:[],cart:M.describe([]),remark:'',storageIssue:false,receipt:null,shareCode:'',choice:null,detail:null,cards:[],shelves:[],panel:''})
+      toast('已清除本机记录')
+    }})
+  },
+  close() {
+    if(this.data.sending)return toast('清单发送中，请稍候')
+    if(this.data.panel==='delivery')return this.setData({panel:'receipt',delivery:blankDelivery(),consent:false,sendError:''})
+    this.setData({panel:'',receipt:null,shareCode:''})
+  },
   noop() {}
 })
 
 }};
-function $render($data){const {barHeight,canReorder,cards,cart,catTop,categories,category,choice,detail,favs,group,groups,history,index,item,optionTop,panel,preview,query,railTop,receipt,receiptHeight,remark,shareCode,shelf,shelves,slide,slides,source,storageIssue,sub,tab,tabs,title,top,words}=$data;return [
+function $render($data){const {barHeight,canReorder,canSend,cards,cart,catTop,categories,category,choice,consent,delivery,detail,favs,gridTop,group,groups,history,index,item,optionTop,outdated,panel,preview,query,railTop,receipt,receiptHeight,remark,sendError,sending,service,shareCode,shelf,shelves,slide,slides,source,storageIssue,sub,tab,tabs,title,top,words}=$data;return [
 $v(1,"view",{"class":"app"},[
 $v(2,"view",{"class":"header","style":"padding-top:"+$s(top)+"px"},[
 $v(3,"view",{"class":"toolbar","style":"height:"+$s(barHeight)+"px"},[
@@ -1671,385 +1917,470 @@ $v(13,"view",{"class":"pageTitle"},[
 $text(14,(title))])])]),
 ((storageIssue)?$v(15,"view",{"class":"warning"},[
 $text(16,"本机存储不可用，退出前请复制清单")]):null),
-((!sub && (tab==='home'||tab==='category'))?$v(17,"view",{"class":"searchBox","data-id":"search","bindtap":"section"},[
-$v(18,"image",{"class":"searchIcon","src":"/assets/search.png"},[]),
-$v(19,"view",{"class":"grow"},[
-$text(20,"搜索商品、货号、色号或规格")]),
-$v(21,"view",{"class":"searchBtn"},[
-$text(22,"搜索")])]):null),
-((sub==='search')?$v(23,"view",{"class":"searchBox"},[
-$v(24,"image",{"class":"searchIcon","src":"/assets/search.png"},[]),
-$v(25,"input",{"class":"grow searchInput","placeholder":"商品名、货号或色号","confirm-type":"search","value":(query),"bindinput":"typing","maxlength":"60","focus":(true)},[]),
-((query)?$v(26,"view",{"class":"clearQuery","aria-label":"清空搜索","bindtap":"keyword"},[
-$v(27,"image",{"src":"/assets/close.png","class":"smallIcon"},[])]):null),
-$v(28,"view",{"class":"searchBtn","bindtap":"back"},[
-$text(29,"取消")])]):null)]),
-(((tab==='home' && !sub) || sub==='favorites' || sub==='search' || sub==='all')?$v(30,"scroll-view",{"class":"main","scroll-y":(true)},[
+((service && service.demo)?$v(17,"view",{"class":"warning"},[
+$text(18,"本机测试 · 请使用虚构的收货资料")]):null),
+((!sub && (tab==='home'||tab==='category'))?$v(19,"view",{"class":"searchBox","data-id":"search","bindtap":"section"},[
+$v(20,"image",{"class":"searchIcon","src":"/assets/search.png"},[]),
+$v(21,"view",{"class":"grow"},[
+$text(22,"搜索商品、货号、色号或规格")]),
+$v(23,"view",{"class":"searchBtn"},[
+$text(24,"搜索")])]):null),
+((sub==='search')?$v(25,"view",{"class":"searchBox"},[
+$v(26,"image",{"class":"searchIcon","src":"/assets/search.png"},[]),
+$v(27,"input",{"class":"grow searchInput","placeholder":"商品名、货号或色号","confirm-type":"search","value":(query),"bindinput":"typing","maxlength":"60","focus":(true)},[]),
+((query)?$v(28,"view",{"class":"clearQuery","aria-label":"清空搜索","bindtap":"keyword"},[
+$v(29,"image",{"src":"/assets/close.png","class":"smallIcon"},[])]):null),
+$v(30,"view",{"class":"searchBtn","bindtap":"back"},[
+$text(31,"取消")])]):null)]),
+(((tab==='home' && !sub) || sub==='favorites' || sub==='search' || sub==='all')?$v(32,"scroll-view",{"class":"main","scroll-y":(true),"scroll-top":(gridTop)},[
 ((!sub)?[
-((slides.length)?$v(32,"view",{"class":"hero"},[
-$v(33,"swiper",{"class":"swiper","circular":(slides.length>1),"current":(slide),"duration":"320","bindchange":"slideChange"},[
-$for((slides),(item,index)=>{const $key34=item["id"]??index;return $v($k(34,[$key34]),"swiper-item",{},[
-$v($k(35,[$key34]),"view",{"class":"poster","bindtap":"product","data-id":(item.id)},[
-$v($k(36,[$key34]),"image",{"class":"posterPic","mode":"aspectFill","src":"/assets/"+$s(item.image)+".jpg"},[]),
-$v($k(37,[$key34]),"view",{"class":"copy"},[
-$v($k(38,[$key34]),"view",{"class":"heroLabel"},[
-$text($k(39,[$key34]),(item.en))]),
-$v($k(40,[$key34]),"view",{"class":"heroTitle"},[
-$text($k(41,[$key34]),(item.title))]),
-$v($k(42,[$key34]),"view",{"class":"heroDesc"},[
-$text($k(43,[$key34]),(item.sub))]),
-$v($k(44,[$key34]),"view",{"class":"heroAction"},[
-$text($k(45,[$key34]),(item.action)),
-$v($k(46,[$key34]),"image",{"class":"heroArrow","src":"/assets/arrow.png"},[])])])])])})]),
-((slides.length>1)?$v(47,"view",{"class":"dots"},[
-$for((slides),(item,index)=>{const $key48=item["id"]??index;return $v($k(48,[$key48]),"view",{"class":"dotArea","bindtap":"slideTo","data-index":(index),"aria-label":(item.title)},[
-$v($k(49,[$key48]),"view",{"class":"dot "+$s(index===slide?'currentDot':'')+""},[])])})]):null)]):null),
-$v(50,"view",{"class":"categories"},[
-$for((categories),(item,index)=>{const $key51=item["id"]??index;return $v($k(51,[$key51]),"view",{"class":"zoneCard","data-id":(item.id),"bindtap":"categoryTap","aria-label":"进入"+$s(item.name)+""},[
-$v($k(52,[$key51]),"image",{"class":"zoneImage","src":"/assets/zone-"+$s(item.id)+".jpg","mode":"aspectFill"},[]),
-$v($k(53,[$key51]),"view",{"class":"zoneText"},[
-$v($k(54,[$key51]),"view",{"class":"zoneTitle"},[
-$text($k(55,[$key51]),(item.name)),
-$v($k(56,[$key51]),"image",{"class":"zoneArrow","src":"/assets/next.png"},[])]),
-$v($k(57,[$key51]),"view",{"class":"zoneHint"},[
-$text($k(58,[$key51]),(item.tagline))])])])})]),
-$v(59,"view",{"class":"line"},[]),
-$v(60,"view",{"class":"heading"},[
-$v(61,"view",{"class":"headingTitle"},[
-$text(62,(cards.length?'精选推荐':'商品目录'))]),
-$v(63,"view",{"class":"link","bindtap":"section","data-id":"all"},[
-$text(64,"全部商品"),
-$v(65,"image",{"class":"chev","src":"/assets/next.png"},[])])])]:((sub==='search')?[
-((!query)?$v(67,"view",{"class":"sug"},[
-$v(68,"view",{"class":"headingTitle"},[
-$text(69,"常用搜索")]),
-$v(70,"view",{"class":"words"},[
-$for((words),(item,index)=>{const $key71=item??index;return $v($k(71,[$key71]),"view",{"class":"word","data-word":(item),"bindtap":"keyword"},[
-$text($k(72,[$key71]),(item))])})])]):((cards.length)?$v(73,"view",{"class":"heading"},[
-$v(74,"view",{"class":"headingTitle"},[
-$text(75,"搜索结果")]),
-$v(76,"text",{"class":"noteText"},[
-$text(77,""+$s(cards.length)+" 款商品")])]):$v(78,"view",{"class":"empty"},[
-$v(79,"image",{"class":"emptyIcon","src":"/assets/search.png"},[]),
-$v(80,"view",{"class":"emptyTitle"},[
-$text(81,"没有找到相关商品")]),
-$v(82,"view",{"class":"noteText"},[
-$text(83,"试试商品名、货号、色号或容量")]),
-$v(84,"view",{"class":"btn mini","bindtap":"keyword"},[
-$text(85,"重新搜索")])])))]:((sub==='all')?$v(86,"view",{"class":"heading"},[
-$v(87,"view",{"class":"headingTitle"},[
-$text(88,"共 "+$s(cards.length)+" 款")]),
-$v(89,"view",{"class":"link","bindtap":"nav","data-id":"category"},[
-$text(90,"按专区选购"),
-$v(91,"image",{"class":"chev","src":"/assets/next.png"},[])])]):((!cards.length)?$v(92,"view",{"class":"empty"},[
-$v(93,"image",{"class":"emptyIcon","src":"/assets/heart.png"},[]),
-$v(94,"view",{"class":"emptyTitle"},[
-$text(95,"还没有收藏商品")]),
-$v(96,"view",{"class":"noteText"},[
-$text(97,"点商品右上角的爱心，下次补货更方便")]),
-$v(98,"view",{"class":"btn mini","data-id":"category","bindtap":"nav"},[
-$text(99,"去选品")])]):$v(100,"view",{"class":"heading"},[
-$v(101,"view",{"class":"headingTitle"},[
-$text(102,"已收藏 "+$s(cards.length)+" 款")])]))))),
-$v(103,"view",{"class":"grid"},[
-$for((cards),(item,index)=>{const $key104=item["id"]??index;return $v($k(104,[$key104]),"view",{"class":"card","data-id":(item.id),"bindtap":"product"},[
-$v($k(105,[$key104]),"view",{"class":"thumb"},[
-$v($k(106,[$key104]),"image",{"class":"thumbPic "+$s(item.soldOut?'dimmed':'')+"","src":"/assets/p"+$s(item.pic)+".jpg","mode":"aspectFit"},[]),
-$v($k(107,[$key104]),"view",{"class":"fav","aria-label":""+$s(item.liked?'取消收藏':'收藏')+""+$s(item.name)+"","data-id":(item.id),"catchtap":"like"},[
-$v($k(108,[$key104]),"image",{"class":"heart","src":"/assets/"+$s(item.liked?'heart-on':'heart')+".png"},[])])]),
-$v($k(109,[$key104]),"view",{"class":"cardText"},[
-$v($k(110,[$key104]),"view",{"class":"cardName"},[
-$text($k(111,[$key104]),(item.name))]),
-((item.sku && sub)?$v($k(112,[$key104]),"view",{"class":"skuText"},[
-$text($k(113,[$key104]),"货号 "+$s(item.sku)+"")]):null),
-$v($k(114,[$key104]),"view",{"class":"meta"},[
-$text($k(115,[$key104]),""+$s(item.size)+""+$s(item.label?'  ·  '+item.label:'')+"")]),
-$v($k(116,[$key104]),"view",{"class":"between"},[
-$v($k(117,[$key104]),"view",{"class":"grow"},[
-$v($k(118,[$key104]),"text",{"class":"price "+$s(item.quoted?'ask':'')+" "+$s(item.soldOut?'unavailable':'')+""},[
-$text($k(119,[$key104]),(item.priceText))]),
-((item.mixed)?$v($k(120,[$key104]),"view",{"class":"smallText"},[
-$text($k(121,[$key104]),"部分规格询价")]):null)]),
-((!item.soldOut)?$v($k(122,[$key104]),"view",{"class":"plus"},[
-$v($k(123,[$key104]),"image",{"src":"/assets/plus.png","class":"plusPic"},[])]):null)])])])})]),
-((cards.length)?$v(124,"view",{"class":"footnote"},[
-$text(125,"图片为示意图，规格及价格以商家确认为准")]):null)]):((!sub && tab==='category')?[
-$v(127,"view",{"class":"zoneNav"},[
-$for((categories),(item,index)=>{const $key128=item["id"]??index;return $v($k(128,[$key128]),"view",{"class":"zoneTab "+$s(category===item.id?'activeZone':'')+"","data-id":(item.id),"bindtap":"categoryTap","aria-label":""+$s(item.name)+""+$s(category===item.id?'，当前专区':'')+""},[
-$text($k(129,[$key128]),(item.name))])})]),
-$v(130,"view",{"class":"main split"},[
-$v(131,"scroll-view",{"class":"rail","scroll-y":(true),"scroll-top":(railTop)},[
-$v(132,"view",{"class":"railItem "+$s(group==='all'?'activeRail':'')+"","bindtap":"groupTap","data-id":"all"},[
-$text(133,"全部")]),
-$for((groups),(item,index)=>{const $key134=item["id"]??index;return $v($k(134,[$key134]),"view",{"class":"railItem "+$s(group===item.id?'activeRail':'')+"","bindtap":"groupTap","data-id":(item.id)},[
-$text($k(135,[$key134]),(item.name))])})]),
-$v(136,"scroll-view",{"class":"productRows","scroll-y":(true),"scroll-top":(catTop)},[
-$for((shelves),(shelf,index)=>{const $key137=shelf["id"]??index;return $v($k(137,[$key137]),"view",{"class":"shelf"},[
-$v($k(138,[$key137]),"view",{"class":"listTitle"},[
-$v($k(139,[$key137]),"view",{"class":"headingTitle"},[
-$text($k(140,[$key137]),(shelf.name))]),
-$v($k(141,[$key137]),"text",{"class":"noteText"},[
-$text($k(142,[$key137]),""+$s(shelf.products.length)+" 款")])]),
-$for((shelf.products),(item,index)=>{const $key143=item["id"]??index;return $v($k(143,[$key137,$key143]),"view",{"class":"entry","data-id":(item.id),"bindtap":"product"},[
-$v($k(144,[$key137,$key143]),"image",{"class":"entryPic "+$s(item.soldOut?'dimmed':'')+"","mode":"aspectFill","src":"/assets/p"+$s(item.pic)+".jpg"},[]),
-$v($k(145,[$key137,$key143]),"view",{"class":"grow"},[
-$v($k(146,[$key137,$key143]),"view",{"class":"cardName"},[
-$text($k(147,[$key137,$key143]),(item.name))]),
-$v($k(148,[$key137,$key143]),"view",{"class":"meta"},[
-$text($k(149,[$key137,$key143]),""+$s(item.size)+""+$s(item.label?' · '+item.label:'')+"")]),
-$v($k(150,[$key137,$key143]),"view",{"class":"between"},[
-$v($k(151,[$key137,$key143]),"view",{"class":"grow"},[
-$v($k(152,[$key137,$key143]),"text",{"class":"price "+$s(item.quoted?'ask':'')+" "+$s(item.soldOut?'unavailable':'')+""},[
-$text($k(153,[$key137,$key143]),(item.priceText))]),
-((item.mixed)?$v($k(154,[$key137,$key143]),"view",{"class":"smallText"},[
-$text($k(155,[$key137,$key143]),"部分规格询价")]):null)]),
-((!item.soldOut)?$v($k(156,[$key137,$key143]),"view",{"class":"tinyBtn"},[
-$text($k(157,[$key137,$key143]),(item.swatch?'选色号':(item.label?'选规格':'选购')))]):null)])])])})])}),
-((shelves.length)?$v(158,"view",{"class":"footnote"},[
-$text(159,"图片为示意图，规格及价格以商家确认为准")]):$v(160,"view",{"class":"empty"},[
-$v(161,"image",{"class":"emptyIcon","src":"/assets/bag.png"},[]),
-$v(162,"view",{"class":"emptyTitle"},[
-$text(163,"本区暂未上架商品")]),
-$v(164,"view",{"class":"noteText"},[
-$text(165,"可切换到其他专区选购")])]))])])]:((!sub && tab==='cart')?[
-$v(167,"scroll-view",{"class":"main soft","scroll-y":(true)},[
+((slides.length)?$v(34,"view",{"class":"hero"},[
+$v(35,"swiper",{"class":"swiper","circular":(slides.length>1),"current":(slide),"duration":"320","bindchange":"slideChange"},[
+$for((slides),(item,index)=>{const $key36=item["id"]??index;return $v($k(36,[$key36]),"swiper-item",{},[
+$v($k(37,[$key36]),"view",{"class":"poster","bindtap":"product","data-id":(item.id)},[
+$v($k(38,[$key36]),"image",{"class":"posterPic","mode":"aspectFill","src":"/assets/"+$s(item.image)+".jpg"},[]),
+$v($k(39,[$key36]),"view",{"class":"copy"},[
+$v($k(40,[$key36]),"view",{"class":"heroLabel"},[
+$text($k(41,[$key36]),(item.en))]),
+$v($k(42,[$key36]),"view",{"class":"heroTitle"},[
+$text($k(43,[$key36]),(item.title))]),
+$v($k(44,[$key36]),"view",{"class":"heroDesc"},[
+$text($k(45,[$key36]),(item.sub))]),
+$v($k(46,[$key36]),"view",{"class":"heroAction"},[
+$text($k(47,[$key36]),(item.action)),
+$v($k(48,[$key36]),"image",{"class":"heroArrow","src":"/assets/arrow.png"},[])])])])])})]),
+((slides.length>1)?$v(49,"view",{"class":"dots"},[
+$for((slides),(item,index)=>{const $key50=item["id"]??index;return $v($k(50,[$key50]),"view",{"class":"dotArea","bindtap":"slideTo","data-index":(index),"aria-label":(item.title)},[
+$v($k(51,[$key50]),"view",{"class":"dot "+$s(index===slide?'currentDot':'')+""},[])])})]):null)]):null),
+$v(52,"view",{"class":"categories"},[
+$for((categories),(item,index)=>{const $key53=item["id"]??index;return $v($k(53,[$key53]),"view",{"class":"zoneCard","data-id":(item.id),"bindtap":"categoryTap","aria-label":"进入"+$s(item.name)+""},[
+$v($k(54,[$key53]),"image",{"class":"zoneImage","src":"/assets/zone-"+$s(item.id)+".jpg","mode":"aspectFill"},[]),
+$v($k(55,[$key53]),"view",{"class":"zoneText"},[
+$v($k(56,[$key53]),"view",{"class":"zoneTitle"},[
+$text($k(57,[$key53]),(item.name)),
+$v($k(58,[$key53]),"image",{"class":"zoneArrow","src":"/assets/next.png"},[])]),
+$v($k(59,[$key53]),"view",{"class":"zoneHint"},[
+$text($k(60,[$key53]),(item.tagline))])])])})]),
+$v(61,"view",{"class":"line"},[]),
+$v(62,"view",{"class":"heading"},[
+$v(63,"view",{"class":"headingTitle"},[
+$text(64,(cards.length?'精选推荐':'商品目录'))]),
+$v(65,"view",{"class":"link","bindtap":"section","data-id":"all"},[
+$text(66,"全部商品"),
+$v(67,"image",{"class":"chev","src":"/assets/next.png"},[])])])]:((sub==='search')?[
+((!query && words.length)?$v(69,"view",{"class":"sug"},[
+$v(70,"view",{"class":"headingTitle"},[
+$text(71,"常用搜索")]),
+$v(72,"view",{"class":"words"},[
+$for((words),(item,index)=>{const $key73=item??index;return $v($k(73,[$key73]),"view",{"class":"word","data-word":(item),"bindtap":"keyword"},[
+$text($k(74,[$key73]),(item))])})])]):((cards.length)?$v(75,"view",{"class":"heading"},[
+$v(76,"view",{"class":"headingTitle"},[
+$text(77,"搜索结果")]),
+$v(78,"text",{"class":"noteText"},[
+$text(79,""+$s(cards.length)+" 款商品")])]):$v(80,"view",{"class":"empty"},[
+$v(81,"image",{"class":"emptyIcon","src":"/assets/search.png"},[]),
+$v(82,"view",{"class":"emptyTitle"},[
+$text(83,"没有找到相关商品")]),
+$v(84,"view",{"class":"noteText"},[
+$text(85,"试试商品名、货号、色号或容量")]),
+$v(86,"view",{"class":"btn mini","bindtap":"keyword"},[
+$text(87,"重新搜索")])])))]:((sub==='all')?$v(88,"view",{"class":"heading"},[
+$v(89,"view",{"class":"headingTitle"},[
+$text(90,"共 "+$s(cards.length)+" 款")]),
+$v(91,"view",{"class":"link","bindtap":"nav","data-id":"category"},[
+$text(92,"按专区选购"),
+$v(93,"image",{"class":"chev","src":"/assets/next.png"},[])])]):((!cards.length)?$v(94,"view",{"class":"empty"},[
+$v(95,"image",{"class":"emptyIcon","src":"/assets/heart.png"},[]),
+$v(96,"view",{"class":"emptyTitle"},[
+$text(97,"还没有收藏商品")]),
+$v(98,"view",{"class":"noteText"},[
+$text(99,"点商品右上角的爱心，下次补货更方便")]),
+$v(100,"view",{"class":"btn mini","data-id":"category","bindtap":"nav"},[
+$text(101,"去选品")])]):$v(102,"view",{"class":"heading"},[
+$v(103,"view",{"class":"headingTitle"},[
+$text(104,"已收藏 "+$s(cards.length)+" 款")])]))))),
+$v(105,"view",{"class":"grid"},[
+$for((cards),(item,index)=>{const $key106=item["id"]??index;return $v($k(106,[$key106]),"view",{"class":"card","data-id":(item.id),"bindtap":"product"},[
+$v($k(107,[$key106]),"view",{"class":"thumb"},[
+$v($k(108,[$key106]),"image",{"class":"thumbPic "+$s(item.soldOut?'dimmed':'')+"","src":"/assets/p"+$s(item.pic)+".jpg","mode":"aspectFit","lazy-load":(true)},[]),
+$v($k(109,[$key106]),"view",{"class":"fav","aria-label":""+$s(item.liked?'取消收藏':'收藏')+""+$s(item.name)+"","data-id":(item.id),"catchtap":"like"},[
+$v($k(110,[$key106]),"image",{"class":"heart","src":"/assets/"+$s(item.liked?'heart-on':'heart')+".png"},[])])]),
+$v($k(111,[$key106]),"view",{"class":"cardText"},[
+$v($k(112,[$key106]),"view",{"class":"cardName"},[
+$text($k(113,[$key106]),(item.name))]),
+((item.sku && sub)?$v($k(114,[$key106]),"view",{"class":"skuText"},[
+$text($k(115,[$key106]),"货号 "+$s(item.sku)+"")]):null),
+$v($k(116,[$key106]),"view",{"class":"meta"},[
+$text($k(117,[$key106]),""+$s(item.size)+""+$s(item.label?'  ·  '+item.label:'')+"")]),
+$v($k(118,[$key106]),"view",{"class":"between"},[
+$v($k(119,[$key106]),"view",{"class":"grow"},[
+$v($k(120,[$key106]),"text",{"class":"price "+$s(item.quoted?'ask':'')+" "+$s(item.soldOut?'unavailable':'')+""},[
+$text($k(121,[$key106]),(item.priceText))]),
+((item.mixed)?$v($k(122,[$key106]),"view",{"class":"smallText"},[
+$text($k(123,[$key106]),"部分规格询价")]):null)]),
+((!item.soldOut)?$v($k(124,[$key106]),"view",{"class":"plus"},[
+$v($k(125,[$key106]),"image",{"src":"/assets/plus.png","class":"plusPic"},[])]):null)])])])})]),
+((cards.length)?$v(126,"view",{"class":"footnote"},[
+$text(127,"图片为示意图，规格及价格以商家确认为准")]):null)]):((!sub && tab==='category')?[
+$v(129,"view",{"class":"zoneNav"},[
+$for((categories),(item,index)=>{const $key130=item["id"]??index;return $v($k(130,[$key130]),"view",{"class":"zoneTab "+$s(category===item.id?'activeZone':'')+"","data-id":(item.id),"bindtap":"categoryTap","aria-label":""+$s(item.name)+""+$s(category===item.id?'，当前专区':'')+""},[
+$text($k(131,[$key130]),(item.name))])})]),
+$v(132,"view",{"class":"main split"},[
+$v(133,"scroll-view",{"class":"rail","scroll-y":(true),"scroll-top":(railTop)},[
+$v(134,"view",{"class":"railItem "+$s(group==='all'?'activeRail':'')+"","bindtap":"groupTap","data-id":"all"},[
+$text(135,"全部")]),
+$for((groups),(item,index)=>{const $key136=item["id"]??index;return $v($k(136,[$key136]),"view",{"class":"railItem "+$s(group===item.id?'activeRail':'')+"","bindtap":"groupTap","data-id":(item.id)},[
+$text($k(137,[$key136]),(item.name))])})]),
+$v(138,"scroll-view",{"class":"productRows","scroll-y":(true),"scroll-top":(catTop)},[
+$for((shelves),(shelf,index)=>{const $key139=shelf["id"]??index;return $v($k(139,[$key139]),"view",{"class":"shelf"},[
+$v($k(140,[$key139]),"view",{"class":"listTitle"},[
+$v($k(141,[$key139]),"view",{"class":"headingTitle"},[
+$text($k(142,[$key139]),(shelf.name))]),
+$v($k(143,[$key139]),"text",{"class":"noteText"},[
+$text($k(144,[$key139]),""+$s(shelf.products.length)+" 款")])]),
+$for((shelf.products),(item,index)=>{const $key145=item["id"]??index;return $v($k(145,[$key139,$key145]),"view",{"class":"entry","data-id":(item.id),"bindtap":"product"},[
+$v($k(146,[$key139,$key145]),"image",{"class":"entryPic "+$s(item.soldOut?'dimmed':'')+"","mode":"aspectFill","src":"/assets/p"+$s(item.pic)+".jpg"},[]),
+$v($k(147,[$key139,$key145]),"view",{"class":"grow"},[
+$v($k(148,[$key139,$key145]),"view",{"class":"cardName"},[
+$text($k(149,[$key139,$key145]),(item.name))]),
+$v($k(150,[$key139,$key145]),"view",{"class":"meta"},[
+$text($k(151,[$key139,$key145]),""+$s(item.size)+""+$s(item.label?' · '+item.label:'')+"")]),
+$v($k(152,[$key139,$key145]),"view",{"class":"between"},[
+$v($k(153,[$key139,$key145]),"view",{"class":"grow"},[
+$v($k(154,[$key139,$key145]),"text",{"class":"price "+$s(item.quoted?'ask':'')+" "+$s(item.soldOut?'unavailable':'')+""},[
+$text($k(155,[$key139,$key145]),(item.priceText))]),
+((item.mixed)?$v($k(156,[$key139,$key145]),"view",{"class":"smallText"},[
+$text($k(157,[$key139,$key145]),"部分规格询价")]):null)]),
+((!item.soldOut)?$v($k(158,[$key139,$key145]),"view",{"class":"tinyBtn"},[
+$text($k(159,[$key139,$key145]),(item.swatch?'选色号':(item.label?'选规格':'选购')))]):null)])])])})])}),
+((shelves.length)?$v(160,"view",{"class":"footnote"},[
+$text(161,"图片为示意图，规格及价格以商家确认为准")]):$v(162,"view",{"class":"empty"},[
+$v(163,"image",{"class":"emptyIcon","src":"/assets/bag.png"},[]),
+$v(164,"view",{"class":"emptyTitle"},[
+$text(165,"本区暂未上架商品")]),
+$v(166,"view",{"class":"noteText"},[
+$text(167,"可切换到其他专区选购")])]))])])]:((!sub && tab==='cart')?[
+$v(169,"scroll-view",{"class":"main soft","scroll-y":(true)},[
 ((cart.lines.length)?[
-$v(169,"view",{"class":"heading"},[
-$v(170,"view",{"class":"caption"},[
-$text(171,"共 "+$s(cart.lines.length)+" 种规格 · "+$s(cart.count)+" 件")]),
-$v(172,"view",{"class":"link","bindtap":"remove"},[
-$v(173,"image",{"class":"miniIcon","src":"/assets/bin.png"},[]),
-$text(174,"清空购物车")])]),
-$v(175,"view",{"class":"cartList"},[
-$for((cart.lines),(item,index)=>{const $key176=item["key"]??index;return $v($k(176,[$key176]),"view",{"class":"cartRow"},[
-$v($k(177,[$key176]),"view",{"class":"tickArea","aria-label":"勾选"+$s(item.name)+"","data-i":(index),"bindtap":"cartToggle"},[
-$v($k(178,[$key176]),"view",{"class":"tick "+$s(item.selected?'checked':'')+""},[
-((item.selected)?$v($k(179,[$key176]),"image",{"src":"/assets/check.png","class":"checkIcon"},[]):null)])]),
-$v($k(180,[$key176]),"image",{"mode":"aspectFill","class":"cartPic","src":"/assets/p"+$s(item.pic)+".jpg","data-id":(item.id),"bindtap":"product"},[]),
-$v($k(181,[$key176]),"view",{"class":"grow"},[
-$v($k(182,[$key176]),"view",{"class":"between"},[
-$v($k(183,[$key176]),"view",{"class":"cardName"},[
-$text($k(184,[$key176]),(item.name))]),
-$v($k(185,[$key176]),"view",{"class":"trash","aria-label":"移除","data-i":(index),"bindtap":"remove"},[
-$v($k(186,[$key176]),"image",{"class":"miniIcon","src":"/assets/close.png"},[])])]),
-((item.sku)?$v($k(187,[$key176]),"view",{"class":"skuText"},[
-$text($k(188,[$key176]),"货号 "+$s(item.sku)+"")]):null),
-$v($k(189,[$key176]),"view",{"class":"optLabel"},[
-((item.color)?$v($k(190,[$key176]),"view",{"class":"chipColor","style":"background:"+$s(item.color)+""},[]):null),
-$text($k(191,[$key176]),""+$s(item.option?item.option+' · ':'')+""+$s(item.size)+"")]),
-$v($k(192,[$key176]),"view",{"class":"between cartNumbers"},[
-$v($k(193,[$key176]),"view",{"class":"cartPrice"},[
-$text($k(194,[$key176]),(item.lineText))]),
-$v($k(195,[$key176]),"view",{"class":"stepper"},[
-$v($k(196,[$key176]),"view",{"class":"step "+$s(item.n===1?'muted':'')+"","aria-label":"减少","bindtap":"cartQty","data-step":"-1","data-i":(index)},[
-$v($k(197,[$key176]),"image",{"class":"stepIcon","src":"/assets/minus.png"},[])]),
-$v($k(198,[$key176]),"input",{"class":"qty","aria-label":"数量","type":"number","maxlength":"3","data-i":(index),"value":(item.n),"bindinput":"cartQty","bindblur":"normalizeCart"},[]),
-$v($k(199,[$key176]),"view",{"class":"step","aria-label":"增加","bindtap":"cartQty","data-step":"1","data-i":(index)},[
-$v($k(200,[$key176]),"image",{"class":"stepIcon","src":"/assets/plus-dark.png"},[])])])])])])})]),
-$v(201,"view",{"class":"memo"},[
-$v(202,"view",{"class":"caption"},[
-$text(203,"清单备注")]),
-$v(204,"input",{"class":"noteInput","value":(remark),"maxlength":"100","placeholder":"选填，例如希望按整箱报价","bindinput":"note"},[])]),
-$v(205,"view",{"class":"footnote"},[
-$text(206,"生成清单后发给商家，确认库存、价格和运费")])]:$v(207,"view",{"class":"empty"},[
-$v(208,"image",{"class":"emptyIcon","src":"/assets/cart.png"},[]),
-$v(209,"view",{"class":"emptyTitle"},[
-$text(210,"购物车还是空的")]),
-$v(211,"view",{"class":"noteText"},[
-$text(212,"选好需要的色号、规格和数量，就能生成清单")]),
-$v(213,"view",{"class":"btn mini","bindtap":"nav","data-id":"category"},[
-$text(214,"去选品")])]))]),
-((cart.lines.length)?$v(215,"view",{"class":"summaryBar"},[
-$v(216,"view",{"class":"all","bindtap":"toggleAll"},[
-$v(217,"view",{"class":"tick "+$s(cart.all?'checked':'')+""},[
-((cart.all)?$v(218,"image",{"class":"checkIcon","src":"/assets/check.png"},[]):null)]),
-$text(219,"全选")]),
-$v(220,"view",{"class":"totalText"},[
-$v(221,"view",{"class":"caption"},[
-$text(222,""+$s(cart.unknown?(cart.sum?'已标价小计':''):'参考合计')+" "),
-$v(223,"text",{"class":"cartPrice"},[
-$text(224,(cart.priceText))])]),
-$v(225,"view",{"class":"smallText"},[
-$text(226,"已选 "+$s(cart.qty)+" 件"+$s(cart.unknown?' · '+cart.unknown+' 项询价':'')+"")])]),
-$v(227,"view",{"class":"btn checkout "+$s(cart.qty?'':'inactive')+"","bindtap":"checkout"},[
-$text(228,"生成清单")])]):null)]:((!sub && tab==='me')?$v(229,"scroll-view",{"class":"main soft","scroll-y":(true)},[
-$v(230,"view",{"class":"profile"},[
-$v(231,"image",{"class":"profileLogo","src":"/assets/logo.png","mode":"aspectFit"},[]),
-$v(232,"view",{"class":"profileTitle"},[
-$text(233,"我的选品")]),
-$v(234,"view",{"class":"stats"},[
-$v(235,"view",{"class":"stat","bindtap":"section","data-id":"favorites"},[
-$v(236,"view",{"class":"count"},[
-$text(237,(favs.length))]),
-$text(238,"我的收藏")]),
-$v(239,"view",{"class":"divider"},[]),
-$v(240,"view",{"class":"stat","bindtap":"nav","data-id":"cart"},[
-$v(241,"view",{"class":"count"},[
-$text(242,(cart.count))]),
-$text(243,"购物车")]),
-$v(244,"view",{"class":"divider"},[]),
-$v(245,"view",{"class":"stat","bindtap":"section","data-id":"history"},[
-$v(246,"view",{"class":"count"},[
-$text(247,(history.length))]),
-$text(248,"历史清单")])])]),
-$v(249,"view",{"class":"menu"},[
-$v(250,"view",{"class":"menuRow","bindtap":"section","data-id":"favorites"},[
-$v(251,"image",{"class":"menuIcon","src":"/assets/heart.png"},[]),
-$v(252,"text",{"class":"grow"},[
-$text(253,"我的收藏")]),
-$v(254,"image",{"class":"chev","src":"/assets/next.png"},[])]),
-$v(255,"view",{"class":"menuRow","bindtap":"section","data-id":"history"},[
-$v(256,"image",{"class":"menuIcon","src":"/assets/history.png"},[]),
-$v(257,"text",{"class":"grow"},[
-$text(258,"历史清单")]),
-$v(259,"text",{"class":"noteText"},[
-$text(260,"查看与再选")]),
-$v(261,"image",{"class":"chev","src":"/assets/next.png"},[])]),
-$v(262,"view",{"class":"menuRow","bindtap":"section","data-id":"help"},[
-$v(263,"image",{"class":"menuIcon","src":"/assets/info.png"},[]),
-$v(264,"text",{"class":"grow"},[
-$text(265,"选品须知")]),
-$v(266,"image",{"class":"chev","src":"/assets/next.png"},[])])]),
-$v(267,"view",{"class":"footnote"},[
-$text(268,"收藏、购物车和历史清单仅保存在当前设备")])]):((sub==='history')?$v(269,"scroll-view",{"class":"main soft","scroll-y":(true)},[
+$v(171,"view",{"class":"heading"},[
+$v(172,"view",{"class":"caption"},[
+$text(173,"共 "+$s(cart.lines.length)+" 种规格 · "+$s(cart.count)+" 件")]),
+$v(174,"view",{"class":"link","bindtap":"remove"},[
+$v(175,"image",{"class":"miniIcon","src":"/assets/bin.png"},[]),
+$text(176,"清空购物车")])]),
+$v(177,"view",{"class":"cartList"},[
+$for((cart.lines),(item,index)=>{const $key178=item["key"]??index;return $v($k(178,[$key178]),"view",{"class":"cartRow"},[
+$v($k(179,[$key178]),"view",{"class":"tickArea","aria-label":"勾选"+$s(item.name)+"","data-i":(index),"bindtap":"cartToggle"},[
+$v($k(180,[$key178]),"view",{"class":"tick "+$s(item.selected?'checked':'')+""},[
+((item.selected)?$v($k(181,[$key178]),"image",{"src":"/assets/check.png","class":"checkIcon"},[]):null)])]),
+$v($k(182,[$key178]),"image",{"mode":"aspectFill","class":"cartPic","src":"/assets/p"+$s(item.pic)+".jpg","data-id":(item.id),"bindtap":"product"},[]),
+$v($k(183,[$key178]),"view",{"class":"grow"},[
+$v($k(184,[$key178]),"view",{"class":"between"},[
+$v($k(185,[$key178]),"view",{"class":"cardName"},[
+$text($k(186,[$key178]),(item.name))]),
+$v($k(187,[$key178]),"view",{"class":"trash","aria-label":"移除","data-i":(index),"bindtap":"remove"},[
+$v($k(188,[$key178]),"image",{"class":"miniIcon","src":"/assets/close.png"},[])])]),
+((item.sku)?$v($k(189,[$key178]),"view",{"class":"skuText"},[
+$text($k(190,[$key178]),"货号 "+$s(item.sku)+"")]):null),
+$v($k(191,[$key178]),"view",{"class":"optLabel"},[
+((item.color)?$v($k(192,[$key178]),"view",{"class":"chipColor","style":"background:"+$s(item.color)+""},[]):null),
+$text($k(193,[$key178]),""+$s(item.option?item.option+' · ':'')+""+$s(item.size)+"")]),
+$v($k(194,[$key178]),"view",{"class":"between cartNumbers"},[
+$v($k(195,[$key178]),"view",{"class":"cartPrice"},[
+$text($k(196,[$key178]),(item.lineText))]),
+$v($k(197,[$key178]),"view",{"class":"stepper"},[
+$v($k(198,[$key178]),"view",{"class":"step "+$s(item.n===1?'muted':'')+"","aria-label":"减少","bindtap":"cartQty","data-step":"-1","data-i":(index)},[
+$v($k(199,[$key178]),"image",{"class":"stepIcon","src":"/assets/minus.png"},[])]),
+$v($k(200,[$key178]),"input",{"class":"qty","aria-label":"数量","type":"number","maxlength":"3","data-i":(index),"value":(item.n),"bindinput":"cartQty","bindblur":"normalizeCart"},[]),
+$v($k(201,[$key178]),"view",{"class":"step","aria-label":"增加","bindtap":"cartQty","data-step":"1","data-i":(index)},[
+$v($k(202,[$key178]),"image",{"class":"stepIcon","src":"/assets/plus-dark.png"},[])])])])])])})]),
+$v(203,"view",{"class":"memo"},[
+$v(204,"view",{"class":"caption"},[
+$text(205,"清单备注")]),
+$v(206,"input",{"class":"noteInput","value":(remark),"maxlength":"100","placeholder":"选填，例如希望按整箱报价","bindinput":"note"},[])]),
+$v(207,"view",{"class":"footnote"},[
+$text(208,(service?'下一步核对清单、填写收货资料，确认后发送给商家':'生成清单后请发给商家，确认库存、价格和运费'))])]:$v(209,"view",{"class":"empty"},[
+$v(210,"image",{"class":"emptyIcon","src":"/assets/cart.png"},[]),
+$v(211,"view",{"class":"emptyTitle"},[
+$text(212,"购物车还是空的")]),
+$v(213,"view",{"class":"noteText"},[
+$text(214,"选好需要的色号、规格和数量，就能生成清单")]),
+$v(215,"view",{"class":"btn mini","bindtap":"nav","data-id":"category"},[
+$text(216,"去选品")])]))]),
+((cart.lines.length)?$v(217,"view",{"class":"summaryBar"},[
+$v(218,"view",{"class":"all","bindtap":"toggleAll"},[
+$v(219,"view",{"class":"tick "+$s(cart.all?'checked':'')+""},[
+((cart.all)?$v(220,"image",{"class":"checkIcon","src":"/assets/check.png"},[]):null)]),
+$text(221,"全选")]),
+$v(222,"view",{"class":"totalText"},[
+$v(223,"view",{"class":"caption"},[
+$text(224,""+$s(cart.unknown?(cart.sum?'已标价小计':''):'参考合计')+" "),
+$v(225,"text",{"class":"cartPrice"},[
+$text(226,(cart.priceText))])]),
+$v(227,"view",{"class":"smallText"},[
+$text(228,"已选 "+$s(cart.qty)+" 件"+$s(cart.unknown?' · '+cart.unknown+' 项询价':'')+"")])]),
+$v(229,"view",{"class":"btn checkout "+$s(cart.qty?'':'inactive')+"","bindtap":"checkout"},[
+$text(230,"生成清单")])]):null)]:((!sub && tab==='me')?$v(231,"scroll-view",{"class":"main soft","scroll-y":(true)},[
+$v(232,"view",{"class":"profile"},[
+$v(233,"image",{"class":"profileLogo","src":"/assets/logo.png","mode":"aspectFit"},[]),
+$v(234,"view",{"class":"profileTitle"},[
+$text(235,"我的选品")]),
+$v(236,"view",{"class":"stats"},[
+$v(237,"view",{"class":"stat","bindtap":"section","data-id":"favorites"},[
+$v(238,"view",{"class":"count"},[
+$text(239,(favs.length))]),
+$text(240,"我的收藏")]),
+$v(241,"view",{"class":"divider"},[]),
+$v(242,"view",{"class":"stat","bindtap":"nav","data-id":"cart"},[
+$v(243,"view",{"class":"count"},[
+$text(244,(cart.count))]),
+$text(245,"购物车")]),
+$v(246,"view",{"class":"divider"},[]),
+$v(247,"view",{"class":"stat","bindtap":"section","data-id":"history"},[
+$v(248,"view",{"class":"count"},[
+$text(249,(history.length))]),
+$text(250,"历史清单")])])]),
+$v(251,"view",{"class":"menu"},[
+$v(252,"view",{"class":"menuRow","bindtap":"section","data-id":"favorites"},[
+$v(253,"image",{"class":"menuIcon","src":"/assets/heart.png"},[]),
+$v(254,"text",{"class":"grow"},[
+$text(255,"我的收藏")]),
+$v(256,"image",{"class":"chev","src":"/assets/next.png"},[])]),
+$v(257,"view",{"class":"menuRow","bindtap":"section","data-id":"history"},[
+$v(258,"image",{"class":"menuIcon","src":"/assets/history.png"},[]),
+$v(259,"text",{"class":"grow"},[
+$text(260,"历史清单")]),
+$v(261,"text",{"class":"noteText"},[
+$text(262,"查看与再选")]),
+$v(263,"image",{"class":"chev","src":"/assets/next.png"},[])]),
+$v(264,"view",{"class":"menuRow","bindtap":"section","data-id":"help"},[
+$v(265,"image",{"class":"menuIcon","src":"/assets/info.png"},[]),
+$v(266,"text",{"class":"grow"},[
+$text(267,"选品须知")]),
+$v(268,"image",{"class":"chev","src":"/assets/next.png"},[])]),
+$v(269,"view",{"class":"menuRow","bindtap":"section","data-id":"privacy"},[
+$v(270,"image",{"class":"menuIcon","src":"/assets/user.png"},[]),
+$v(271,"text",{"class":"grow"},[
+$text(272,"隐私与本机记录")]),
+$v(273,"image",{"class":"chev","src":"/assets/next.png"},[])])]),
+$v(274,"view",{"class":"footnote"},[
+$text(275,"本机保存收藏、购物车和最近 20 份清单")])]):((sub==='privacy')?$v(276,"scroll-view",{"class":"main","scroll-y":(true)},[
+$v(277,"view",{"class":"guide"},[
+$v(278,"view",{"class":"headingTitle"},[
+$text(279,"本机保存了什么？")]),
+$text(280,"      你可以直接浏览和选品，无需授权头像、定位或通讯录。收藏、购物车和最近 20 份清单（含备注）保存在本机，不会自动同步到其他设备。请勿在备注中填写支付信息或证件号码。\n      "),
+((service)?[
+$v(282,"view",{"class":"headingTitle"},[
+$text(283,"发送给商家")]),
+$text(284,"        确认发送后，"+$s(service.merchant)+" 将收到门店名、收货人、电话、收货地址、选品明细和备注，用于联系、核对和配送。收件箱默认保留 90 天。未收到回执时可在 48 小时内重试，收到回执后会从本机移除配送资料。超时后下次打开时会清除待重试资料。清除本机记录不会撤回已发出的清单。\n        "),
+$v(285,"view",{"class":"headingTitle"},[
+$text(286,"查阅、更正或删除")]),
+$text(287,"        请提供清单编号并联系 "),
+$v(288,"text",{"user-select":(true)},[
+$text(289,(service.privacyContact))]),
+$text(290,"。\n      ")]:null),
+$v(291,"view",{"class":"headingTitle"},[
+$text(292,"复制和转发")]),
+$text(293,"      复制会把清单文字与备注写入剪贴板。主动转发的清单卡片包含所选规格与数量，不含配送资料或备注。请核对接收人。\n      "),
+$v(294,"view",{"class":"btn mini outline","bindtap":"clearLocal"},[
+$text(295,"清除本机记录")])])]):((sub==='history')?$v(296,"scroll-view",{"class":"main soft","scroll-y":(true)},[
 ((history.length)?[
-$v(271,"view",{"class":"heading"},[
-$v(272,"view",{"class":"caption"},[
-$text(273,"本机保留最近 20 份")]),
-$v(274,"view",{"class":"link","bindtap":"clearHistory"},[
-$text(275,"清空记录")])]),
-$for((history),(item,index)=>{const $key276=item["text"]??index;return $v($k(276,[$key276]),"view",{"class":"record","data-i":(index),"bindtap":"viewHistory"},[
-$v($k(277,[$key276]),"view",{"class":"between"},[
-$v($k(278,[$key276]),"view",{"class":"noteText"},[
-$text($k(279,[$key276]),(item.date))]),
-$v($k(280,[$key276]),"image",{"class":"chev","src":"/assets/next.png"},[])]),
-$v($k(281,[$key276]),"view",{"class":"recordHead"},[
-$text($k(282,[$key276]),(item.head))]),
-$v($k(283,[$key276]),"view",{"class":"noteText"},[
-$text($k(284,[$key276]),""+$s(item.kinds)+" 种规格 · 共 "+$s(item.qty)+" 件")])])})]:$v(285,"view",{"class":"empty"},[
-$v(286,"image",{"class":"emptyIcon","src":"/assets/receipt.png"},[]),
-$v(287,"view",{"class":"emptyTitle"},[
-$text(288,"暂时没有清单")]),
-$v(289,"view",{"class":"noteText"},[
-$text(290,"在购物车生成清单后，可以在这里再次查看")]),
-$v(291,"view",{"class":"btn mini","bindtap":"nav","data-id":"cart"},[
-$text(292,"查看购物车")])]))]):((sub==='help')?$v(293,"scroll-view",{"class":"main","scroll-y":(true)},[
-$v(294,"view",{"class":"guide"},[
-$v(295,"view",{"class":"headingTitle"},[
-$text(296,"怎样选购？")]),
-$text(297,"      先选美发区、美甲区、脱毛区或美容区，再点左侧小类。例如，美发区的「染漂」里有染膏、漂粉和双氧奶。各区都有自己的「一次性用品」。也可以直接搜索商品或色号。\n      "),
-$v(298,"view",{"class":"headingTitle"},[
-$text(299,"怎样选多个色号？")]),
-$text(300,"      点色号或规格可选中 1 件，继续点加减号或输入数量。色号较多时可在商品内搜索，切换搜索词会保留已选数量。点「已选」核对后一起加到购物车。跨区加入的同款同规格商品会合并数量。\n      "),
-$v(301,"view",{"class":"headingTitle"},[
-$text(302,"如何让商家收到？")]),
-$text(303,"      在购物车勾选商品，生成清单，点「复制清单」后粘贴到商家微信聊天中发送。清单只用于询价，生成后不会自动下单或扣款。\n      "),
-$v(304,"view",{"class":"headingTitle"},[
-$text(305,"如何计算价格？")]),
-$text(306,"      标价为欧元参考价。标有「起」的商品，请点开查看各规格价格。待询价商品不计入小计，实际价格、优惠、运费和库存以商家回复为准。包装图与颜色为示意，选色请核对实物色卡。\n      "),
-$v(307,"view",{"class":"headingTitle"},[
-$text(308,"下次如何补货？")]),
-$text(309,"      到个人中心查看收藏与历史清单。再次加购会把原数量累加到当前购物车，请在发送前核对。历史记录保存在本机，清理缓存或更换设备后可能无法找回。\n      "),
-$v(310,"view",{"class":"btn mini","bindtap":"nav","data-id":"category"},[
-$text(311,"浏览商品")])])]):null)))))),
-((!sub)?$v(312,"view",{"class":"tabs"},[
-$for((tabs),(item,index)=>{const $key313=item["id"]??index;return $v($k(313,[$key313]),"view",{"class":"tab "+$s(tab===item.id?'tabActive':'')+"","bindtap":"nav","data-id":(item.id)},[
-$v($k(314,[$key313]),"view",{"class":"tabImg"},[
-$v($k(315,[$key313]),"image",{"class":"tabIcon","src":"/assets/"+$s(item.icon)+""+$s(tab===item.id?'-on':'')+".png"},[]),
-((item.id==='cart' && cart.count)?$v($k(316,[$key313]),"view",{"class":"badge"},[
-$text($k(317,[$key313]),(cart.count>99?'99+':cart.count))]):null)]),
-$v($k(318,[$key313]),"view",{},[
-$text($k(319,[$key313]),(item.name))])])})]):null),
+$v(298,"view",{"class":"heading"},[
+$v(299,"view",{"class":"caption"},[
+$text(300,"本机保留最近 20 份")]),
+$v(301,"view",{"class":"link","bindtap":"clearHistory"},[
+$text(302,"清空记录")])]),
+$for((history),(item,index)=>{const $key303=index??index;return $v($k(303,[$key303]),"view",{"class":"record","data-i":(index),"bindtap":"viewHistory"},[
+$v($k(304,[$key303]),"view",{"class":"between"},[
+$v($k(305,[$key303]),"view",{"class":"noteText"},[
+$text($k(306,[$key303]),(item.date))]),
+$v($k(307,[$key303]),"image",{"class":"chev","src":"/assets/next.png"},[])]),
+((item.sentId)?$v($k(308,[$key303]),"view",{"class":"statusLine"},[
+$text($k(309,[$key303]),"商家已收到 · "+$s(item.sentId)+"")]):((item.pending)?$v($k(310,[$key303]),"view",{"class":"statusLine"},[
+$text($k(311,[$key303]),"未取得回执 · 点此重试")]):((item.uncertain)?$v($k(312,[$key303]),"view",{"class":"statusLine"},[
+$text($k(313,[$key303]),"未取得回执 · 请向商家核对")]):null))),
+$v($k(314,[$key303]),"view",{"class":"recordHead"},[
+$text($k(315,[$key303]),(item.head))]),
+$v($k(316,[$key303]),"view",{"class":"noteText"},[
+$text($k(317,[$key303]),""+$s(item.kinds)+" 种规格 · 共 "+$s(item.qty)+" 件")])])})]:$v(318,"view",{"class":"empty"},[
+$v(319,"image",{"class":"emptyIcon","src":"/assets/receipt.png"},[]),
+$v(320,"view",{"class":"emptyTitle"},[
+$text(321,"暂时没有清单")]),
+$v(322,"view",{"class":"noteText"},[
+$text(323,"在购物车生成清单后，可以在这里再次查看")]),
+$v(324,"view",{"class":"btn mini","bindtap":"nav","data-id":"cart"},[
+$text(325,"查看购物车")])]))]):((sub==='help')?$v(326,"scroll-view",{"class":"main","scroll-y":(true)},[
+$v(327,"view",{"class":"guide"},[
+$v(328,"view",{"class":"headingTitle"},[
+$text(329,"怎样选购？")]),
+$text(330,"      先选美发区、美甲区、脱毛区或美容区，再点左侧小类。例如，美发区的「染漂」里有染膏、漂粉和双氧奶。各区都有自己的「一次性用品」。也可以直接搜索商品或色号。\n      "),
+$v(331,"view",{"class":"headingTitle"},[
+$text(332,"怎样选多个色号？")]),
+$text(333,"      点色号或规格可选中 1 件，继续点加减号或输入数量。色号较多时可在商品内搜索，切换搜索词会保留已选数量。点「已选」核对后一起加到购物车。跨区加入的同款同规格商品会合并数量。\n      "),
+$v(334,"view",{"class":"headingTitle"},[
+$text(335,"如何让商家收到？")]),
+((service)?$v(336,"view",{},[
+$text(337,"勾选商品并生成清单，填写门店和收货资料，确认发送。看到清单编号才表示商家已收到，库存、报价和配送仍需商家确认。未收到回执时可从历史清单重试。本程序不收款。")]):$v(338,"view",{},[
+$text(339,"在购物车勾选商品，生成清单，点「复制清单」后粘贴到商家微信聊天中发送。生成清单不会自动通知商家或扣款。")])),
+$v(340,"view",{"class":"headingTitle"},[
+$text(341,"如何计算价格？")]),
+$text(342,"      标价为欧元参考价。标有「起」的商品，请点开查看各规格价格。待询价商品不计入小计，实际价格、优惠、运费和库存以商家回复为准。包装图与颜色为示意，选色请核对实物色卡。\n      "),
+$v(343,"view",{"class":"headingTitle"},[
+$text(344,"下次如何补货？")]),
+$text(345,"      到个人中心查看收藏与历史清单。再次加购会把原数量累加到当前购物车，请在发送前核对。历史记录保存在本机，清理缓存或更换设备后可能无法找回。\n      "),
+$v(346,"view",{"class":"btn mini","bindtap":"nav","data-id":"category"},[
+$text(347,"浏览商品")])])]):null))))))),
+((!sub)?$v(348,"view",{"class":"tabs"},[
+$for((tabs),(item,index)=>{const $key349=item["id"]??index;return $v($k(349,[$key349]),"view",{"class":"tab "+$s(tab===item.id?'tabActive':'')+"","bindtap":"nav","data-id":(item.id)},[
+$v($k(350,[$key349]),"view",{"class":"tabImg"},[
+$v($k(351,[$key349]),"image",{"class":"tabIcon","src":"/assets/"+$s(item.icon)+""+$s(tab===item.id?'-on':'')+".png"},[]),
+((item.id==='cart' && cart.count)?$v($k(352,[$key349]),"view",{"class":"badge"},[
+$text($k(353,[$key349]),(cart.count>99?'99+':cart.count))]):null)]),
+$v($k(354,[$key349]),"view",{},[
+$text($k(355,[$key349]),(item.name))])])})]):null),
 ((panel)?[
-$v(321,"view",{"class":"shade","bindtap":"close","catchtouchmove":"noop"},[]),
-((panel==='detail')?$v(322,"view",{"class":"sheet"},[
-$v(323,"view",{"class":"detailTop"},[
-$v(324,"image",{"class":"detailPhoto","mode":"aspectFill","src":"/assets/p"+$s(detail.pic)+".jpg"},[]),
-$v(325,"view",{"class":"grow"},[
-$v(326,"view",{"class":"detailName"},[
-$text(327,(detail.name))]),
-((detail.it)?$v(328,"view",{"class":"italian"},[
-$text(329,(detail.it))]):null),
-((detail.sku)?$v(330,"view",{"class":"skuText"},[
-$text(331,"货号 "+$s(detail.sku)+"")]):null),
-$v(332,"view",{"class":"detailInfo"},[
-$v(333,"text",{"class":"price "+$s(detail.soldOut?'unavailable':'')+""},[
-$text(334,(detail.priceText))]),
-$v(335,"text",{"class":"noteText"},[
-$text(336,""+$s(detail.soldOut?'':' / '+detail.unit)+" · "+$s(detail.size)+"")])])]),
-$v(337,"view",{"class":"exit","aria-label":"关闭","bindtap":"close"},[
-$v(338,"image",{"class":"mediumIcon","src":"/assets/close.png"},[])])]),
-$v(339,"view",{"class":"sheetSub "+$s(detail.searchable?'hasSearch':'')+""},[
-$v(340,"text",{},[
-$text(341,(detail.soldOut?'商品规格':(detail.swatch?'选择色号':(detail.multiple?'选择规格':'购买数量'))))]),
-((!detail.soldOut && detail.multiple)?$v(342,"text",{"class":"noteText"},[
-$text(343,(detail.mixed?'部分规格需询价 · 可多选':'可多选 · 直接输入数量'))]):null)]),
-((detail.searchable)?$v(344,"view",{"class":"filterBar"},[
-$v(345,"view",{"class":"filterField grow"},[
-$v(346,"image",{"class":"searchIcon","src":"/assets/search.png"},[]),
-$v(347,"input",{"class":"optionSearch grow","aria-label":"筛选商品规格","placeholder":(detail.swatch?'搜索色号或颜色':'搜索规格'),"maxlength":"60","confirm-type":"search","value":(choice.query),"bindinput":"filterOptions"},[]),
-((choice.query)?$v(348,"view",{"class":"clearQuery","aria-label":"清空筛选","bindtap":"clearOptionSearch"},[
-$v(349,"image",{"src":"/assets/close.png","class":"smallIcon"},[])]):null)]),
-((!detail.soldOut)?$v(350,"view",{"class":"pickedFilter "+$s(choice.onlyPicked?'pickedActive':'')+"","bindtap":"showPicked","aria-label":(choice.onlyPicked?'显示全部规格':'仅看已选规格')},[
-$text(351,(choice.onlyPicked?'全部':'已选 '+choice.kinds))]):null)]):null),
-$v(352,"scroll-view",{"class":"options","style":"height:"+$s(choice.options.length*109+152)+"rpx","scroll-y":(true),"scroll-top":(optionTop)},[
-((!choice.visible.length)?$v(353,"view",{"class":"noOptions"},[
-$v(354,"view",{},[
-$text(355,(choice.onlyPicked && !choice.kinds?'还没有选择规格':'没有符合条件的规格'))]),
-$v(356,"view",{"class":"resetOptions","bindtap":"resetOptions"},[
-$text(357,"查看全部规格")])]):null),
-$for((choice.visible),(item,index)=>{const $key358=item["key"]??index;return $v($k(358,[$key358]),"view",{"class":"optRow "+$s(item.n?'picked':'')+" "+$s(item.match?'matched':'')+" "+$s(item.soldOut?'stockout':'')+""},[
-$v($k(359,[$key358]),"view",{"class":"optionName","bindtap":"changeOption","data-i":(item.i),"data-step":"toggle"},[
-((item.color)?$v($k(360,[$key358]),"view",{"style":"background:"+$s(item.color)+"","class":"swatch"},[]):null),
-$v($k(361,[$key358]),"view",{"class":"grow"},[
-$v($k(362,[$key358]),"view",{},[
-$text($k(363,[$key358]),(item.spec||detail.size))]),
-((detail.variable && !item.soldOut)?$v($k(364,[$key358]),"view",{"class":"specPrice"},[
-$text($k(365,[$key358]),""+$s(item.priceText)+" / "+$s(detail.unit)+"")]):null)])]),
-((item.soldOut)?$v($k(366,[$key358]),"view",{"class":"stockLabel"},[
-$text($k(367,[$key358]),"暂时缺货")]):$v($k(368,[$key358]),"view",{"class":"stepper"},[
-$v($k(369,[$key358]),"view",{"aria-label":"减少","class":"step "+$s(!item.n?'muted':'')+"","data-i":(item.i),"data-step":"-1","bindtap":"changeOption"},[
-$v($k(370,[$key358]),"image",{"class":"stepIcon","src":"/assets/minus.png"},[])]),
-$v($k(371,[$key358]),"input",{"aria-label":""+$s(item.spec)+"数量","class":"qty","type":"number","maxlength":"3","value":(item.n),"data-i":(item.i),"bindinput":"changeOption","bindblur":"tidyInput"},[]),
-$v($k(372,[$key358]),"view",{"aria-label":"增加","class":"step","data-i":(item.i),"data-step":"1","bindtap":"changeOption"},[
-$v($k(373,[$key358]),"image",{"class":"stepIcon","src":"/assets/plus-dark.png"},[])])]))])}),
-$v(374,"view",{"class":"desc"},[
-((detail.name.length>22)?$v(375,"view",{"class":"longLabel"},[
-$text(376,(detail.name))]):null),
-((detail.it && detail.it.length>39)?$v(377,"view",{"class":"longLabel"},[
-$text(378,(detail.it))]):null),
-$text(379,"          "+$s(detail.desc)+"\n        ")])]),
-$v(380,"view",{"class":"actionBar"},[
-$v(381,"view",{"class":"saveItem","bindtap":"like","data-id":(detail.id)},[
-$v(382,"image",{"class":"menuIcon","src":"/assets/"+$s(detail.liked?'heart-on':'heart')+".png"},[]),
-$text(383,(detail.liked?'已收藏':'收藏'))]),
-((!detail.soldOut)?$v(384,"view",{"class":"grow choiceSummary"},[
-$v(385,"view",{"class":"cartPrice"},[
-$text(386,""+$s(choice.mixed?'小计 ':'')+""+$s(choice.qty?choice.total:(detail.swatch?'请选择色号':'请选择数量'))+"")]),
-$v(387,"view",{"class":"smallText"},[
-$text(388,""+$s(choice.kinds)+" 种规格 · "+$s(choice.qty)+" 件"+$s(choice.mixed?' · '+choice.unknown+' 项询价':'')+"")])]):$v(389,"view",{"class":"grow"},[])),
-$v(390,"view",{"class":"btn addBtn "+$s(!choice.qty?'inactive':'')+"","bindtap":"add"},[
-$text(391,(detail.soldOut?'暂时缺货':'加入购物车'))])])]):((panel==='receipt')?$v(392,"view",{"class":"sheet"},[
-$v(393,"view",{"class":"receiptTop"},[
-$v(394,"view",{"class":"headingTitle"},[
-$text(395,(source==='received'?'收到的选品清单':'选品清单'))]),
-$v(396,"view",{"class":"exit","bindtap":"close","aria-label":"关闭"},[
-$v(397,"image",{"class":"mediumIcon","src":"/assets/close.png"},[])])]),
-$v(398,"scroll-view",{"class":"options","style":"height:"+$s(receiptHeight)+"rpx","scroll-y":(true)},[
-$v(399,"view",{"class":"receiptBody"},[
-$v(400,"text",{"class":"receiptText","user-select":(true),"selectable":(true)},[
-$text(401,(receipt.text))])]),
-((source==='new')?$v(402,"view",{"class":"desc"},[
-$text(403,"已生成清单。请发给商家确认，尚未下单或付款。"+$s(receipt.note?'含备注的清单可复制文字发送。':'')+"")]):((source==='old')?$v(404,"view",{"class":"desc"},[
-$text(405,"这是 "+$s(receipt.date)+" 保存的清单。"+$s(canReorder?'再选时将按当前目录计算并累加数量。':'清单包含缺货或已下架的规格，无法整单加购。请按当前目录重新选品。')+"")]):$v(406,"view",{"class":"desc"},[
-$text(407,"由对方分享的选品意向，库存和报价待商家确认。")])))]),
-$v(408,"view",{"class":"actionBar receiptBar"},[
-((source!=='new' && canReorder)?$v(409,"view",{"class":"btn outline","bindtap":"reorder"},[
-$text(410,(source==='received'?'加入购物车':'再次加购'))]):((shareCode && !preview)?$v(411,"button",{"open-type":"share","class":"btn outline"},[
-$text(412,"微信转发")]):null)),
-$v(413,"view",{"class":"btn","bindtap":"copy"},[
-$v(414,"image",{"class":"copyIcon","src":"/assets/copy.png"},[]),
-$text(415,"复制清单")])])]):null))]:null)])];}
+$v(357,"view",{"class":"shade","bindtap":"close","catchtouchmove":"noop"},[]),
+((panel==='detail')?$v(358,"view",{"class":"sheet"},[
+$v(359,"view",{"class":"detailTop"},[
+$v(360,"image",{"class":"detailPhoto","mode":"aspectFill","src":"/assets/p"+$s(detail.pic)+".jpg"},[]),
+$v(361,"view",{"class":"grow"},[
+$v(362,"view",{"class":"detailName"},[
+$text(363,(detail.name))]),
+((detail.it)?$v(364,"view",{"class":"italian"},[
+$text(365,(detail.it))]):null),
+((detail.sku)?$v(366,"view",{"class":"skuText"},[
+$text(367,"货号 "+$s(detail.sku)+"")]):null),
+$v(368,"view",{"class":"detailInfo"},[
+$v(369,"text",{"class":"price "+$s(detail.soldOut?'unavailable':'')+""},[
+$text(370,(detail.priceText))]),
+$v(371,"text",{"class":"noteText"},[
+$text(372,""+$s(detail.soldOut?'':' / '+detail.unit)+" · "+$s(detail.size)+"")])])]),
+$v(373,"view",{"class":"exit","aria-label":"关闭","bindtap":"close"},[
+$v(374,"image",{"class":"mediumIcon","src":"/assets/close.png"},[])])]),
+$v(375,"view",{"class":"sheetSub "+$s(detail.searchable?'hasSearch':'')+""},[
+$v(376,"text",{},[
+$text(377,(detail.soldOut?'商品规格':(detail.swatch?'选择色号':(detail.multiple?'选择规格':'购买数量'))))]),
+((!detail.soldOut && detail.multiple)?$v(378,"text",{"class":"noteText"},[
+$text(379,(detail.mixed?'部分规格需询价 · 可多选':'可多选 · 直接输入数量'))]):null)]),
+((detail.searchable)?$v(380,"view",{"class":"filterBar"},[
+$v(381,"view",{"class":"filterField grow"},[
+$v(382,"image",{"class":"searchIcon","src":"/assets/search.png"},[]),
+$v(383,"input",{"class":"optionSearch grow","aria-label":"筛选商品规格","placeholder":(detail.swatch?'搜索色号或颜色':'搜索规格'),"maxlength":"60","confirm-type":"search","value":(choice.query),"bindinput":"filterOptions"},[]),
+((choice.query)?$v(384,"view",{"class":"clearQuery","aria-label":"清空筛选","bindtap":"clearOptionSearch"},[
+$v(385,"image",{"src":"/assets/close.png","class":"smallIcon"},[])]):null)]),
+((!detail.soldOut)?$v(386,"view",{"class":"pickedFilter "+$s(choice.onlyPicked?'pickedActive':'')+"","bindtap":"showPicked","aria-label":(choice.onlyPicked?'显示全部规格':'仅看已选规格')},[
+$text(387,(choice.onlyPicked?'全部':'已选 '+choice.kinds))]):null)]):null),
+$v(388,"scroll-view",{"class":"options","style":"height:"+$s(choice.options.length*109+152)+"rpx","scroll-y":(true),"scroll-top":(optionTop)},[
+((!choice.visible.length)?$v(389,"view",{"class":"noOptions"},[
+$v(390,"view",{},[
+$text(391,(choice.onlyPicked && !choice.kinds?'还没有选择规格':'没有符合条件的规格'))]),
+$v(392,"view",{"class":"resetOptions","bindtap":"resetOptions"},[
+$text(393,"查看全部规格")])]):null),
+$for((choice.visible),(item,index)=>{const $key394=item["key"]??index;return $v($k(394,[$key394]),"view",{"class":"optRow "+$s(item.n?'picked':'')+" "+$s(item.match?'matched':'')+" "+$s(item.soldOut?'stockout':'')+""},[
+$v($k(395,[$key394]),"view",{"class":"optionName","bindtap":"changeOption","data-i":(item.i),"data-step":"toggle"},[
+((item.color)?$v($k(396,[$key394]),"view",{"style":"background:"+$s(item.color)+"","class":"swatch"},[]):null),
+$v($k(397,[$key394]),"view",{"class":"grow"},[
+$v($k(398,[$key394]),"view",{},[
+$text($k(399,[$key394]),(item.spec||detail.size))]),
+((detail.variable && !item.soldOut)?$v($k(400,[$key394]),"view",{"class":"specPrice"},[
+$text($k(401,[$key394]),""+$s(item.priceText)+" / "+$s(detail.unit)+"")]):null)])]),
+((item.soldOut)?$v($k(402,[$key394]),"view",{"class":"stockLabel"},[
+$text($k(403,[$key394]),"暂时缺货")]):$v($k(404,[$key394]),"view",{"class":"stepper"},[
+$v($k(405,[$key394]),"view",{"aria-label":"减少","class":"step "+$s(!item.n?'muted':'')+"","data-i":(item.i),"data-step":"-1","bindtap":"changeOption"},[
+$v($k(406,[$key394]),"image",{"class":"stepIcon","src":"/assets/minus.png"},[])]),
+$v($k(407,[$key394]),"input",{"aria-label":""+$s(item.spec)+"数量","class":"qty","type":"number","maxlength":"3","value":(item.n),"data-i":(item.i),"bindinput":"changeOption","bindblur":"tidyInput"},[]),
+$v($k(408,[$key394]),"view",{"aria-label":"增加","class":"step","data-i":(item.i),"data-step":"1","bindtap":"changeOption"},[
+$v($k(409,[$key394]),"image",{"class":"stepIcon","src":"/assets/plus-dark.png"},[])])]))])}),
+$v(410,"view",{"class":"desc"},[
+((detail.name.length>22)?$v(411,"view",{"class":"longLabel"},[
+$text(412,(detail.name))]):null),
+((detail.it && detail.it.length>39)?$v(413,"view",{"class":"longLabel"},[
+$text(414,(detail.it))]):null),
+$text(415,"          "+$s(detail.desc)+"\n        ")])]),
+$v(416,"view",{"class":"actionBar"},[
+$v(417,"view",{"class":"saveItem","bindtap":"like","data-id":(detail.id)},[
+$v(418,"image",{"class":"menuIcon","src":"/assets/"+$s(detail.liked?'heart-on':'heart')+".png"},[]),
+$text(419,(detail.liked?'已收藏':'收藏'))]),
+((!detail.soldOut)?$v(420,"view",{"class":"grow choiceSummary"},[
+$v(421,"view",{"class":"cartPrice"},[
+$text(422,""+$s(choice.mixed?'小计 ':'')+""+$s(choice.qty?choice.total:(detail.swatch?'请选择色号':'请选择数量'))+"")]),
+$v(423,"view",{"class":"smallText"},[
+$text(424,""+$s(choice.kinds)+" 种规格 · "+$s(choice.qty)+" 件"+$s(choice.mixed?' · '+choice.unknown+' 项询价':'')+"")])]):$v(425,"view",{"class":"grow"},[])),
+$v(426,"view",{"class":"btn addBtn "+$s(!choice.qty?'inactive':'')+"","bindtap":"add"},[
+$text(427,(detail.soldOut?'暂时缺货':'加入购物车'))])])]):((panel==='receipt')?$v(428,"view",{"class":"sheet"},[
+$v(429,"view",{"class":"receiptTop"},[
+$v(430,"view",{"class":"headingTitle"},[
+$text(431,(source==='received'?'收到的选品清单':'选品清单'))]),
+$v(432,"view",{"class":"exit","bindtap":"close","aria-label":"关闭"},[
+$v(433,"image",{"class":"mediumIcon","src":"/assets/close.png"},[])])]),
+((receipt.sentId)?$v(434,"view",{"class":"sent","user-select":(true)},[
+$text(435,"商家已收到 · "),
+$v(436,"text",{"user-select":(true)},[
+$text(437,(receipt.sentId))])]):((receipt.pending)?$v(438,"view",{"class":"warning"},[
+$text(439,"尚未取得回执，请重试原清单或联系商家核对")]):((receipt.uncertain)?$v(440,"view",{"class":"warning"},[
+$text(441,"无法重试，请向商家核对原清单")]):((outdated)?$v(442,"view",{"class":"warning"},[
+$text(443,"历史清单，商品或价格可能已变动，请重新核对")]):null)))),
+$v(444,"scroll-view",{"class":"options","style":"height:"+$s(receiptHeight)+"rpx","scroll-y":(true)},[
+$v(445,"view",{"class":"receiptBody"},[
+$v(446,"text",{"class":"receiptText","user-select":(true),"selectable":(true)},[
+$text(447,(receipt.text))])]),
+((receipt.sentId)?$v(448,"view",{"class":"desc"},[
+$text(449,"请保留清单编号，等待商家核对库存、价格和配送。此处无需支付。")]):((source==='new')?$v(450,"view",{"class":"desc"},[
+$text(451,""+$s(canSend?'清单尚未发送。请核对商品和数量，再填写收货资料。':'清单尚未发送，请复制或转发给商家核对。')+""+$s(receipt.note?'复制文字会包含备注。':'')+"")]):((source==='old')?$v(452,"view",{"class":"desc"},[
+$text(453,"这是 "+$s(receipt.date)+" 保存的清单。"+$s(canReorder?'再选时将按当前目录计算并累加数量。':'清单包含缺货或已下架的规格，无法整单加购。请按当前目录重新选品。')+"")]):$v(454,"view",{"class":"desc"},[
+$text(455,"由对方分享的选品意向，库存和报价待商家确认。")]))))]),
+$v(456,"view",{"class":"actionBar receiptBar"},[
+((source==='sent')?$v(457,"view",{"class":"btn outline","bindtap":"close"},[
+$text(458,"完成")]):((source!=='new' && canReorder && !receipt.pending)?$v(459,"view",{"class":"btn outline","bindtap":"reorder"},[
+$text(460,(source==='received'?'加入购物车':'再次加购'))]):((shareCode && !preview && !receipt.pending)?$v(461,"button",{"open-type":"share","class":"btn outline"},[
+$text(462,"微信转发")]):null))),
+$v(463,"view",{"class":"btn "+$s(canSend?'outline':'')+"","bindtap":"copy"},[
+$text(464,"复制清单")]),
+((canSend)?$v(465,"view",{"class":"btn","bindtap":"editDelivery"},[
+$text(466,(receipt.pending?'核对重试':'填写收货资料'))]):null)])]):((panel==='delivery')?$v(467,"view",{"class":"sheet"},[
+$v(468,"view",{"class":"receiptTop"},[
+$v(469,"view",{"class":"headingTitle"},[
+$text(470,"收货资料")]),
+$v(471,"view",{"class":"exit","bindtap":"close","aria-label":"返回清单"},[
+$v(472,"image",{"class":"mediumIcon","src":"/assets/back.png"},[])])]),
+$v(473,"scroll-view",{"class":"options delivery","scroll-y":(true)},[
+$v(474,"view",{"class":"deliveryBody"},[
+$v(475,"view",{"class":"noteText"},[
+$text(476,""+$s(receipt.kinds)+" 种规格 · "+$s(receipt.qty)+" 件 · "+$s(service.merchant)+"")]),
+((service.demo)?$v(477,"view",{"class":"statusLine"},[
+$text(478,"本机测试，请勿填写真实资料")]):null),
+((receipt.pending)?$v(479,"view",{"class":"statusLine"},[
+$text(480,"上次未收到回执，重试将核对同一份清单。")]):null),
+$v(481,"view",{"class":"field"},[
+$v(482,"text",{"class":"fieldLabel"},[
+$text(483,"门店名称")]),
+$v(484,"input",{"aria-label":"门店名称","placeholder":"请填写店名","maxlength":"40","data-field":"customer","value":(delivery.customer),"bindinput":"deliveryInput","disabled":(sending || !!receipt.pending)},[])]),
+$v(485,"view",{"class":"field"},[
+$v(486,"text",{"class":"fieldLabel"},[
+$text(487,"收货人")]),
+$v(488,"input",{"aria-label":"收货人","placeholder":"选填，方便配送时联系","maxlength":"40","data-field":"contact","value":(delivery.contact),"bindinput":"deliveryInput","disabled":(sending || !!receipt.pending)},[])]),
+$v(489,"view",{"class":"field"},[
+$v(490,"text",{"class":"fieldLabel"},[
+$text(491,"联系电话")]),
+$v(492,"input",{"aria-label":"联系电话","placeholder":"含国家区号，例如 +39","maxlength":"40","data-field":"phone","value":(delivery.phone),"bindinput":"deliveryInput","disabled":(sending || !!receipt.pending)},[])]),
+$v(493,"view",{"class":"field"},[
+$v(494,"text",{"class":"fieldLabel"},[
+$text(495,"收货地址")]),
+$v(496,"textarea",{"class":"addressInput","aria-label":"收货地址","placeholder":"街道、门牌号、邮编、城市、省份及国家","maxlength":"200","data-field":"address","value":(delivery.address),"bindinput":"deliveryInput","disabled":(sending || !!receipt.pending),"cursor-spacing":"64"},[])]),
+$v(497,"view",{"class":"privacyLink","bindtap":"privacyInfo"},[
+$text(498,"查看发送与隐私说明")]),
+$v(499,"view",{"class":"consent","bindtap":"toggleConsent","aria-role":"checkbox","aria-checked":(consent)},[
+$v(500,"view",{"class":"tick "+$s(consent?'checked':'')+""},[
+((consent)?$v(501,"image",{"src":"/assets/check.png","class":"checkIcon"},[]):null)]),
+$v(502,"text",{"class":"grow"},[
+$text(503,"我已核对资料，同意发给商家用于联系、确认清单和配送。未收到回执时，本机将保留资料以便重试。")])])])]),
+((sendError)?$v(504,"view",{"class":"warning"},[
+$text(505,(sendError))]):null),
+$v(506,"view",{"class":"actionBar receiptBar"},[
+$v(507,"view",{"class":"btn outline","bindtap":"close"},[
+$text(508,"返回清单")]),
+$v(509,"button",{"class":"btn","bindtap":"submitList","disabled":(sending)},[
+$text(510,(sending?'正在发送…':(receipt.pending?'重试原清单':'发送给商家')))])])]):null)))]:null)])];}
 // LYMEA 微信页面的离线浏览器适配层。只实现当前项目用到的 API 和组件。
 const $root = document.getElementById('app')
 const $cache = Object.create(null)
@@ -2119,6 +2450,18 @@ function $fallbackCopy(text) {
 
 const wx = {
   isPreview: true,
+  // 仅本机联调入口接入收件箱。离线文件、维护工具、其他域名均不启用。
+  localDemo: !$trial && location.hostname==='127.0.0.1' && location.pathname==='/lymea/demo/'
+    ? {apiBase:location.origin+'/lymea',merchant:'本机测试收件箱',privacyContact:'仅供测试，请勿填写真实资料',demo:true} : null,
+  async request(opts) {
+    if(!wx.localDemo || opts.url!==wx.localDemo.apiBase+'/api/lists')return opts.fail()
+    const controller=new AbortController()
+    const timer=setTimeout(()=>controller.abort(),opts.timeout)
+    try {
+      const res=await fetch(opts.url,{method:'POST',headers:opts.header,body:JSON.stringify(opts.data),signal:controller.signal})
+      opts.success({statusCode:res.status,data:await res.json()})
+    } catch(e) {opts.fail()} finally {clearTimeout(timer)}
+  },
   getWindowInfo: () => ({statusBarHeight:0, windowWidth:$root.clientWidth, windowHeight:$root.clientHeight}),
   getSystemInfoSync: () => wx.getWindowInfo(),
   getMenuButtonBoundingClientRect: () => ({top:8,height:36,bottom:44,width:86,left:$root.clientWidth-94,right:$root.clientWidth-8}),
@@ -2135,9 +2478,8 @@ const wx = {
     localStorage.setItem('lymea.web.' + key, raw)
   },
   removeStorageSync(key) {
+    if (!$trial) localStorage.removeItem('lymea.web.' + key)
     $storage.set(key, '""')
-    if ($trial) return
-    try { localStorage.removeItem('lymea.web.' + key) } catch (_) {}
   },
   showToast({title, duration}) {
     clearTimeout($noticeTimer)
