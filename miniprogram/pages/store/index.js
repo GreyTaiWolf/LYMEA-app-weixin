@@ -33,8 +33,12 @@ function timestamp() {
 }
 function card(p,favs) {
   return {id:p.id,name:p.name,pic:p.pic,size:p.size,it:p.it,label:p.label,priceText:p.priceText,
-    sku:p.sku,soldOut:p.soldOut,mixed:p.mixed,variable:p.variable,quoted:p.minPrice==null,
+    sku:p.sku,catalogId:p.catalogId,soldOut:p.soldOut,mixed:p.mixed,variable:p.variable,quoted:p.minPrice==null,
     liked:favs.indexOf(p.id)!==-1,swatch:p.swatch}
+}
+function sameSelection(a,b) {
+  return a.revision===b.revision && a.note===b.note && a.rows.length===b.rows.length &&
+    a.rows.every((row,i)=>row && b.rows[i] && row.key===b.rows[i].key && row.n===b.rows[i].n && row.selected===b.rows[i].selected)
 }
 function tokens(q) {return q.toLowerCase().replace(/[,，]/g,'.').split(/\s+/).filter(Boolean)}
 // i 始终对应当前商品的完整选项列表。切换搜索词时只重算可见行，不丢失已选数量。
@@ -66,7 +70,7 @@ Page({
     const favs=Array.isArray(saved.favs)?saved.favs.filter((id,i,all)=>typeof id==='string' && M.itemFor[id] && all.indexOf(id)===i):[]
     const history=Array.isArray(saved.history)?saved.history.filter(r=>r && typeof r.text==='string' && r.text.trim() && Array.isArray(r.rows)).slice(0,20):[]
     const service=Submit.settings()
-    let cleaned=false
+    let cleaned=Array.isArray(saved.history) && history.length!==saved.history.length
     for(const entry of history) {
       if(entry.pending && !Submit.canRetry(entry,service)) {
         delete entry.pending
@@ -111,9 +115,9 @@ Page({
     }
     return {title:'LYMÉA PROFESSIONAL · 沙龙选品',path:'/pages/store/index',imageUrl:'/assets/logo.png'}
   },
-  persist() {
+  persist(history=this.data.history) {
     try {
-      wx.setStorageSync(key,{rows:this.rows,favs:this.data.favs,history:this.data.history,revision:M.revision})
+      wx.setStorageSync(key,{rows:this.rows,favs:this.data.favs,history,revision:M.revision})
       if(this.data.storageIssue)this.setData({storageIssue:false})
       return true
     } catch(e) {this.setData({storageIssue:true});return false}
@@ -271,7 +275,7 @@ Page({
     const receipt=M.summary(this.rows,this.data.remark.trim())
     receipt.date=timestamp()
     receipt.revision=M.revision
-    const previous=this.data.history.find(h=>h.text===receipt.text && h.revision===M.revision)
+    const previous=this.data.history.find(h=>sameSelection(h,receipt))
     if(previous && previous.pending)return this.showReceipt(previous,'old')
     if(previous && (previous.sentId || previous.uncertain)) {
       return wx.showModal({title:'已有相同清单',content:previous.sentId?'商家已收到清单 '+previous.sentId+'。如需再次补货，可生成新清单。':'原清单未取得回执，请先向商家核对，避免重复发送。',confirmText:'再次补货',cancelText:'查看原单',success:r=>{
@@ -282,7 +286,7 @@ Page({
     this.saveDraft(receipt)
   },
   saveDraft(receipt) {
-    const history=[receipt].concat(this.data.history.filter(h=>h.sentId || h.pending || h.text!==receipt.text)).slice(0,20)
+    const history=[receipt].concat(this.data.history.filter(h=>h.sentId || h.pending || !sameSelection(h,receipt))).slice(0,20)
     if(this.data.history.some(h=>h.pending && !history.includes(h)))return toast('请先处理历史清单中未收到回执的记录')
     this.setData({history})
     this.persist()
@@ -324,11 +328,13 @@ Page({
   },
   replaceReceipt(next) {
     const history=this.data.history.slice()
-    const i=history.findIndex(h=>h===this.data.receipt || (h.text===next.text && h.date===next.date && !h.sentId))
+    const i=history.findIndex(h=>h===this.data.receipt || (h.date===next.date && !h.sentId && sameSelection(h,next)))
     if(i===-1)return false
     history[i]=next
-    this.setData({history,receipt:next})
-    return this.persist()
+    // 保存失败时仍允许修改尚未发送的地址。已有回执时即使写盘失败也清除内存中的配送资料。
+    const saved=this.persist(history)
+    if(saved || !next.pending)this.setData({history,receipt:next})
+    return saved
   },
   submitList() {
     const d=this.data
@@ -344,6 +350,14 @@ Page({
     this.setData({sending:true,sendError:''})
     Submit.send(pending.data,result=>{
       this.setData({sending:false})
+      if(result.uncertain) {
+        // 商家可能已经处理或删除原记录，不能把冲突当作一次全新的发送。
+        delete receipt.pending
+        receipt.uncertain=true
+        this.replaceReceipt(receipt)
+        this.setData({delivery:blankDelivery(),consent:false,canSend:false,panel:'receipt',source:'old'})
+        return
+      }
       if(result.error) {
         if(!result.retry) {
           delete receipt.pending

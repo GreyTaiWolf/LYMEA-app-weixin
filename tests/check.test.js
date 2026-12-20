@@ -13,8 +13,13 @@ const settings = {apiBase:'https://shop.example.org/lymea', merchant:'测试店�
 const fixtureId = 'wx0123456789abcdef'
 
 function project(t) {
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'lymea-check-'))
-  t.after(() => fs.rmSync(tmp, {recursive:true, force:true}))
+  const parent = fs.realpathSync(os.tmpdir())
+  const tmp = fs.mkdtempSync(path.join(parent, 'lymea-check-'))
+  t.after(() => {
+    assert.equal(fs.realpathSync(tmp),tmp)
+    assert.equal(path.dirname(tmp),parent)
+    fs.rmSync(tmp, {recursive:true, force:true})
+  })
   const root = path.join(tmp, '微信工程 LYMEA-Store')
   const mini = path.join(root, 'miniprogram')
   fs.cpSync(path.join(repo, 'miniprogram'), mini, {recursive:true})
@@ -84,6 +89,29 @@ test('校验图片、包体积、JS 语法、配置及页面事件', t => {
   const errors = p.errors()
   for (const label of ['图片格式异常', '多余文件', '2 MiB', 'app.js 校验失败', 'index.json 校验失败', 'missingHandler']) {
     assert.ok(errors.includes(label), errors)
+  }
+})
+
+test('提审检查对清单字段使用收件服务的字符和长度限制', t => {
+  const p = project(t)
+  const data = structuredClone(require('../miniprogram/data/catalog'))
+  const item = data.products.find(x=>x.id==='color')
+  const spec = item.options[0]
+  Object.assign(item,{name:'染'.repeat(38)+'🌷',size:'s'.repeat(32),unit:'瓶'.repeat(6),sku:'a'.repeat(40),desc:'第一行\n第二行'})
+  spec.name='色'.repeat(46)+'🌷'
+  p.catalog(data)
+  assert.equal(p.errors(),'')
+  for (const [target,key,value,label] of [
+    [item,'name','商品\t测试','名称'],[item,'size','1\u2028L','容量'],[item,'unit','支\ud800','单位'],
+    [item,'sku','HC\u007fA','货号'],[spec,'name','A\u2029B','规格名'],
+    [item,'name','x'.repeat(41),'名称'],[item,'size','x'.repeat(33),'容量'],
+    [item,'unit','x'.repeat(7),'单位'],[item,'sku','x'.repeat(41),'货号'],[spec,'name','x'.repeat(49),'规格名']
+  ]) {
+    const original=target[key]
+    target[key]=value
+    p.catalog(data)
+    assert.ok(p.errors().includes(label),key+' '+JSON.stringify(value))
+    target[key]=original
   }
 })
 

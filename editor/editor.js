@@ -315,6 +315,7 @@
         for(const [i,line] of lines.entries()) {
           const columns=line.split('\t').map(s=>s.trim())
           const [name,color='',price='']=columns
+          if(!D.validLine(name))return ask('第 '+(i+1)+' 行规格名含无效特殊字符，请重新输入。')
           if(!name||name.length>48||seen.has(name.toLowerCase())||columns.length>3||(color&&!/^#[a-f\d]{6}$/i.test(color))||Number.isNaN(D.cents(price)))
             return ask('第 '+(i+1)+' 行有误。请检查重名、色值或价格。三列之间请用制表符。')
           seen.add(name.toLowerCase());rows.push({name,color,price})
@@ -333,7 +334,7 @@
     entry.id='p'+Date.now().toString(36)+Math.random().toString(36).slice(2,7)
     if(copy){
       entry.sku=''
-      entry.name=entry.name.slice(0,35)+'（副本）'
+      entry.name=D.copyName(entry.name)
       delete entry.featured
     }
     d.products.unshift(entry)

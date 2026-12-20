@@ -39,6 +39,14 @@ const hints = {
 const skus = []
 const byKey = Object.create(null)
 const itemFor = Object.create(null)
+// 货号可留空。只有同名同规格商品会混淆时才在清单及详情补充目录编号。
+const labelKey=p=>JSON.stringify([norm(p.name),norm(p.size)])
+const unlabelled=Object.create(null)
+products.forEach(p=>{
+  if(String(p.sku||'').trim())return
+  const k=labelKey(p)
+  unlabelled[k]=(unlabelled[k]||0)+1
+})
 const items = products.map(p => {
   const paths = p.paths.filter(k=>pathIndex[k])
   const labels = []
@@ -73,6 +81,7 @@ const items = products.map(p => {
   const label = soldOut || !p.options.length ? '' : available.length + (swatch ? ' 色可选' : ' 款可选')
   const search = [p.name,p.it,p.size,p.id,hints[p.id],p.size.replace(/ ml/i,'毫升').replace(/ L/i,'升'),p.name.replace('染发膏','染膏')].concat(labels).map(norm)
   const item = {id:p.id,paths,name:p.name,it:p.it,size:p.size,unit:p.unit,price,pic:p.pic,desc:p.desc,
+    catalogId:!String(p.sku||'').trim() && unlabelled[labelKey(p)]>1?p.id:'',
     sku:String(p.sku||'').trim(),featured:!!p.featured,soldOut,minPrice,mixed,variable,priceText,opts,swatch,label,search}
   itemFor[p.id]=item
   return item
@@ -141,7 +150,7 @@ function merge(rows,add) {
 function describe(rows) {
   const lines=compact(rows).map(r=>{
     const sku=byKey[r.key], p=itemFor[sku.id]
-    return Object.assign({},r,{id:p.id,name:p.name,sku:p.sku,pic:p.pic,unit:p.unit,size:p.size,option:sku.spec,color:sku.color,price:sku.price,
+    return Object.assign({},r,{id:p.id,name:p.name,sku:p.sku,catalogId:p.catalogId,pic:p.pic,unit:p.unit,size:p.size,option:sku.spec,color:sku.color,price:sku.price,
       priceText:sku.priceText,lineText:sku.price==null?'待询价':money(sku.price*r.n)})
   })
   const chosen=lines.filter(x=>x.selected)
@@ -157,7 +166,8 @@ function summary(rows,note) {
   const remark=typeof note==='string'?note.trim().slice(0,100).replace(/[\ud800-\udbff]$/,''):''
   const text=['LYMÉA PROFESSIONAL · 选品清单', '您好，请帮我确认以下商品的库存和报价。']
   r.chosen.forEach((v,i)=>{
-    const heading=(i+1)+'. '+v.name+(v.sku?' ['+v.sku+']\n    ':' ')
+    const ref=v.sku || (v.catalogId?'商品编号 '+v.catalogId:'')
+    const heading=(i+1)+'. '+v.name+(ref?' ['+ref+']\n    ':' ')
     text.push(heading+v.size+(v.option?' / '+v.option:'')+' × '+v.n+v.unit+'  '+v.lineText)
   })
   text.push('共 '+r.chosen.length+' 种规格，'+r.qty+' 件')

@@ -50,14 +50,18 @@
     return out
   }
   const limits={name:40,it:100,size:32,unit:6,sku:40,desc:600}
+  // 清单字段需要和收件服务的单行文字规则一致。u 模式仅匹配未配对的代理码元。
+  const validLine=s=>!/[\u0000-\u001f\u007f\u2028\u2029\ud800-\udfff]/u.test(s)
+  const copyName=name=>name.slice(0,35).replace(/[\ud800-\udbff]$/,'')+'（副本）'
   function check(p,d,images){
     const issues=[]
     const add=(field,msg,index)=>issues.push({field,msg,index})
     const paths=pathsFor(d.categories)
     if(!images[p.pic]&&!d.photos[p.pic])add('photo','请上传图片或从图库选择')
     if(!p.paths.length||p.paths.some(k=>!paths.has(k)))add('paths','请至少选择一个有效小类')
-    for(const [k,v] of [['name','商品名称'],['size','容量或规格'],['unit','销售单位']]){
-      if(!p[k].trim())add(k,'请填写'+v)
+    for(const [k,v] of [['name','商品名称'],['size','容量或规格'],['unit','销售单位'],['sku','货号']]){
+      if(k!=='sku'&&!p[k].trim())add(k,'请填写'+v)
+      else if(!validLine(p[k]))add(k,v+'含换行、制表符或无效特殊字符，请重新输入')
     }
     for(const k of Object.keys(limits)) if(p[k].length>limits[k])add(k,'文字超过可填写长度，请缩短')
     if(p.sku.trim() && d.products.some(a=>a.id!==p.id && a.sku.trim().toLowerCase()===p.sku.trim().toLowerCase()))add('sku','货号已经使用，请换一个')
@@ -65,7 +69,8 @@
     const seen=new Set()
     p.options.forEach((o,i)=>{
       const n=o.name.trim().toLowerCase(),label='第 '+(i+1)+' 项规格'
-      if(!n||seen.has(n)||n.length>48)add('optName',label+(!n?'缺少名称':seen.has(n)?'重名':'名称过长'),i)
+      if(!validLine(o.name))add('optName',label+'含换行、制表符或无效特殊字符，请重新输入',i)
+      else if(!n||seen.has(n)||o.name.length>48)add('optName',label+(!n?'缺少名称':seen.has(n)?'重名':'名称过长'),i)
       seen.add(n)
       if(o.color.trim()&&!/^#[a-f\d]{6}$/i.test(o.color.trim()))add('hex',label+'需要六位色值，例如 #92223C',i)
       if(Number.isNaN(cents(o.price)))add('optPrice',label+'的单价无效',i)
@@ -172,5 +177,5 @@
       req.onerror=()=>reject(req.error)
     })
   }
-  window.LyData={fromCatalog,toCatalog,check,pathsFor,parseFile,read,save,money,cents,clone,isJPEG}
+  window.LyData={fromCatalog,toCatalog,check,pathsFor,parseFile,read,save,money,cents,clone,isJPEG,validLine,copyName}
 })()

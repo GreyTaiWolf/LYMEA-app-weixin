@@ -12,6 +12,9 @@ const zones = ['hair', 'nails', 'wax', 'beauty']
 const icons = 'arrow back bag bin cart-on cart check close copy grid-on grid heart-on heart history home-on home info logo minus next plus-dark plus receipt search user-on user'
 const limit = 2 * 1024 * 1024
 const nonempty = s => typeof s === 'string' && s.trim()
+// 和收件服务按 UTF-16 长度校验同一组清单字段，商品详情仍允许分行。
+const validLine = (s,max) => typeof s === 'string' && s.length <= max &&
+  s.isWellFormed() && !/[\u0000-\u001f\u007f\u2028\u2029]/.test(s)
 const validPrice = n => n == null || (Number.isSafeInteger(n) && n > 0 && n <= 99999999)
 const validId = s => typeof s === 'string' && /^[a-z][a-z0-9-]{0,60}$/.test(s)
 const domain = s => s && s.length <= 253 && s.includes('.') && !/\.(?:\d+|local|localhost)$/i.test(s)
@@ -53,11 +56,16 @@ function catalog(text, report, expected, issue) {
     const fail = msg => { throw Error('第 ' + (i + 1) + ' 款商品' + msg) }
     if (!validId(p?.id) || ids.has(p.id)) fail('编号无效或重复')
     ids.add(p.id)
-    if (!['name', 'size', 'unit'].every(k => nonempty(p[k]))) fail('缺名称、容量或销售单位')
+    for (const [field,label,max] of [['name','名称',40],['size','容量或规格',32],['unit','销售单位',6],['sku','货号',40]]) {
+      if (field==='sku' && p.sku===undefined) continue
+      if (!validLine(p[field],max) || (field!=='sku' && !p[field].trim())) {
+        fail(label+'无效，请填写有效单行文字，最多 '+max+' 字')
+      }
+    }
     if (!Array.isArray(p.paths) || !p.paths.length || p.paths.some(k => !paths.has(k))) fail('未关联有效分类')
     if (!Array.isArray(p.options) || !validPrice(p.price)) fail('规格或单价无效')
     if (['hidden', 'soldOut', 'featured'].some(k => k in p && typeof p[k] !== 'boolean')) fail('上架、售罄或精选状态无效')
-    if (['it', 'sku', 'desc'].some(k => k in p && typeof p[k] !== 'string')) fail('外文名、货号或说明无效')
+    if (['it', 'desc'].some(k => k in p && typeof p[k] !== 'string')) fail('外文名或说明无效')
     if (!Number.isSafeInteger(p.pic) || p.pic <= 0) fail('图片编号无效')
     expected.add('assets/p' + p.pic + '.jpg')
     if (p.sku) {
@@ -67,7 +75,8 @@ function catalog(text, report, expected, issue) {
     }
     const names = new Set()
     for (const o of p.options) {
-      if (!nonempty(o?.name) || !validPrice(o.price) || (o.color && !/^#[a-f0-9]{6}$/i.test(o.color))) fail('规格名、价格或颜色无效')
+      if (!validLine(o?.name,48) || !o.name.trim()) fail('规格名无效，请填写有效单行文字，最多 48 字')
+      if (!validPrice(o.price) || (o.color && !/^#[a-f0-9]{6}$/i.test(o.color))) fail('规格价格或颜色无效')
       if ('soldOut' in o && typeof o.soldOut !== 'boolean') fail('规格售罄状态无效')
       const name = o.name.trim().toLowerCase()
       if (names.has(name)) fail('规格名重复')

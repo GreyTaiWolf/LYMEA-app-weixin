@@ -157,6 +157,45 @@ test('真实服务已收件但客户端未获回执，重开后重试同一编�
   assert.equal(inbox.items[0].contact,'测试收货人')
 })
 
+test('商家已删除的清单在重试冲突后不得换号重发，须保留人工核对提示',()=>{
+  const d=setup(),p=d.load()
+  draft(p)
+  details(p)
+  p.toggleConsent()
+  p.submitList()
+  d.calls[0].fail()
+  p.submitList()
+  assert.equal(d.calls[1].data.requestId,d.calls[0].data.requestId)
+  d.calls[1].success({statusCode:409,data:{code:'IDEMPOTENCY_CONFLICT',error:'清单编号已使用，请先与商家核对接收情况。'}})
+  p.submitList()
+  assert.equal(d.calls.length,2)
+  assert.equal(p.data.panel,'receipt')
+  assert.equal(p.data.canSend,false)
+  assert.equal(p.data.receipt.uncertain,true)
+  assert.doesNotMatch(JSON.stringify([p.data,d.saved]),/Prova|测试收货人|000 000|测试门店/)
+  const next=d.load()
+  next.checkout()
+  assert.match(d.modal.content,/核对/)
+  d.modal.success({confirm:false})
+  assert.equal(next.data.canSend,false)
+})
+
+test('无效的成功响应不清购物车，重试仍沿用原请求编号',()=>{
+  const d=setup(),p=d.load()
+  draft(p)
+  details(p)
+  p.toggleConsent()
+  p.submitList()
+  for(const [i,data] of [{id:' ',createdAt:''},{id:'012345ABCDEF',createdAt:'无效日期'}].entries()) {
+    d.calls[i].success({statusCode:200,data})
+    assert.equal(p.data.cart.qty,12)
+    assert.equal(p.data.receipt.sentId,undefined)
+    assert.equal(p.data.receipt.pending.data.requestId,d.calls[0].data.requestId)
+    p.submitList()
+    assert.deepEqual(d.calls[i+1].data,d.calls[0].data)
+  }
+})
+
 test('本机存储失败时不发请求，过期或更换接收方后清除待重试资料',()=>{
   const d=setup(),p=d.load()
   draft(p)
@@ -166,8 +205,13 @@ test('本机存储失败时不发请求，过期或更换接收方后清除待�
   wx.setStorageSync=()=>{throw Error('quota')}
   p.submitList()
   assert.equal(d.calls.length,0)
+  assert.equal(p.data.receipt.pending,undefined)
+  assert.doesNotMatch(JSON.stringify(p.data.history),/Prova|测试门店/)
+  p.deliveryInput(evt({field:'customer'},'测试门店修正'))
+  assert.equal(p.data.delivery.customer,'测试门店修正')
   wx.setStorageSync=save
   p.submitList()
+  assert.equal(d.calls[0].data.customer,'测试门店修正')
   d.calls[0].fail()
   const old=clone(d.saved)
   d.saved.history[0].pending.time-=49*3600000
@@ -179,6 +223,54 @@ test('本机存储失败时不发请求，过期或更换接收方后清除待�
   wx.localDemo.apiBase='https://other.example/lymea'
   moved.load()
   assert.doesNotMatch(JSON.stringify(moved.saved),/Prova/)
+})
+
+test('待重试编号损坏或当前清单文字与规格不一致时安全启动，不重发配送资料',()=>{
+  const d=setup(),p=d.load()
+  draft(p)
+  details(p)
+  p.toggleConsent()
+  p.submitList()
+  d.calls[0].fail()
+  for(const damage of [
+    r=>{r.pending.data.requestId={toString:'invalid'}},
+    r=>{r.pending.data.consent='false'},
+    r=>{r.text='另一份清单'},
+    r=>{r.qty++},
+    r=>{r.kinds++},
+    r=>{r.text=''}
+  ]) {
+    const saved=clone(d.saved)
+    damage(saved.history[0])
+    const device=setup(saved),restored=device.load()
+    if(restored.data.history.length) {
+      restored.viewHistory(evt({i:0}))
+      assert.equal(restored.data.canSend,false)
+      assert.equal(restored.data.receipt.uncertain,true)
+    }
+    assert.doesNotMatch(JSON.stringify(device.saved),/Prova|测试门店/)
+    assert.equal(device.calls.length,0)
+  }
+})
+
+test('目录已更新仍允许用原始清单编号核对回执',()=>{
+  const d=setup(),p=d.load()
+  draft(p)
+  details(p)
+  p.toggleConsent()
+  p.submitList()
+  d.calls[0].fail()
+  const old=d.saved.history[0]
+  old.revision=old.pending.data.revision='old'
+  old.text='历史价格和商品名称'
+  const next=d.load()
+  next.viewHistory(evt({i:0}))
+  assert.equal(next.data.canSend,true)
+  next.editDelivery()
+  next.toggleConsent()
+  next.submitList()
+  assert.equal(d.calls[1].data.requestId,d.calls[0].data.requestId)
+  assert.equal(d.calls[1].data.revision,'old')
 })
 
 test('本机地址只在微信开发者工具开发版启用',()=>{

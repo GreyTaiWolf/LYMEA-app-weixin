@@ -89,10 +89,9 @@ const wx = {
   },
   setStorageSync(key, value) {
     const raw = JSON.stringify(value)
+    // 持久化失败时保留上次写入的内容，防止未发送的资料留在内存缓存。
+    if (!$trial) localStorage.setItem('lymea.web.' + key, raw)
     $storage.set(key, raw)
-    if ($trial) return
-    // 写入失败由页面控制器捕获，显示持续的本机存储警告。
-    localStorage.setItem('lymea.web.' + key, raw)
   },
   removeStorageSync(key) {
     if (!$trial) localStorage.removeItem('lymea.web.' + key)

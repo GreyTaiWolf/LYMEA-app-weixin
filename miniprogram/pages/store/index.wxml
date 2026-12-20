@@ -94,6 +94,7 @@
         <view class="cardText">
           <view class="cardName">{{item.name}}</view>
           <view class="skuText" wx:if="{{item.sku && sub}}">货号 {{item.sku}}</view>
+          <view class="skuText" wx:if="{{item.catalogId}}">商品编号 {{item.catalogId}}</view>
           <view class="meta">{{item.size}}{{item.label?'  ·  '+item.label:''}}</view>
           <view class="between">
             <view class="grow">
@@ -155,6 +156,7 @@
             <view class="grow">
               <view class="between"><view class="cardName">{{item.name}}</view><view class="trash" aria-label="移除" data-i="{{index}}" bindtap="remove"><image class="miniIcon" src="/assets/close.png"/></view></view>
               <view class="skuText" wx:if="{{item.sku}}">货号 {{item.sku}}</view>
+              <view class="skuText" wx:elif="{{item.catalogId}}">商品编号 {{item.catalogId}}</view>
               <view class="optLabel"><view wx:if="{{item.color}}" class="chipColor" style="background:{{item.color}}"></view>{{item.option?item.option+' · ':''}}{{item.size}}</view>
               <view class="between cartNumbers">
                 <view class="cartPrice">{{item.lineText}}</view>
@@ -275,6 +277,7 @@
           <view class="detailName">{{detail.name}}</view>
           <view class="italian" wx:if="{{detail.it}}">{{detail.it}}</view>
           <view class="skuText" wx:if="{{detail.sku}}">货号 {{detail.sku}}</view>
+          <view class="skuText" wx:elif="{{detail.catalogId}}">商品编号 {{detail.catalogId}}</view>
           <view class="detailInfo"><text class="price {{detail.soldOut?'unavailable':''}}">{{detail.priceText}}</text><text class="noteText">{{detail.soldOut?'':' / '+detail.unit}} · {{detail.size}}</text></view>
         </view>
         <view class="exit" aria-label="关闭" bindtap="close"><image class="mediumIcon" src="/assets/close.png"/></view>

@@ -178,3 +178,36 @@ test('拒绝重复分类、引用空专区、失效图片和非法价格，合�
   d.products[0].price=0
   assert.throws(()=>parse(d),/单价/)
 })
+
+test('商家输入和备份导入同时拦截收件服务无法读取的清单字段',()=>{
+  const cases = [
+    ['name','商品\t测试'],['size','100\nml'],['unit','支\u007f'],['sku','HC\u2028A'],
+    ['name','断开\ud83d'],['sku','\udc00X'],['optName','A\u2029B'],['optName','A\u0000B'],
+    ['optName','x'.repeat(49)]
+  ]
+  for (const [field,value] of cases) {
+    const data = sample()
+    const product = data.products.find(p=>p.id==='color')
+    if(field==='optName')product.options[0].name=value
+    else product[field]=value
+    const draft=D.fromCatalog(data)
+    const issue=D.check(draft.products.find(p=>p.id==='color'),draft,images)[0]
+    assert.equal(issue?.field,field)
+    if(field==='optName')assert.equal(issue.index,0)
+    assert.throws(()=>D.parseFile(JSON.stringify(data),catalog,images),/特殊字符|名称过长/)
+  }
+})
+
+test('复制长名称时保留完整 emoji，合法的多行商品说明和边界长度能往返',async()=>{
+  assert.equal(D.copyName('染'.repeat(34)+'🌷精品'),'染'.repeat(34)+'（副本）')
+  assert.equal(D.copyName('染'.repeat(33)+'🌷精品'),'染'.repeat(33)+'🌷（副本）')
+  const data = sample()
+  const p = data.products.find(p=>p.id==='color')
+  Object.assign(p,{name:'色'.repeat(38)+'🌷',size:'x'.repeat(32),unit:'盒'.repeat(6),sku:'a'.repeat(40),desc:'第一行\n第二行'})
+  p.options[0].name='色'.repeat(46)+'🌷'
+  const clean=D.parseFile(JSON.stringify(data),catalog,images).data
+  const files=await unpack(X.zip(clean))
+  const restored=D.parseFile(files.get('miniprogram/data/catalog.js').toString(),catalog,images).data.products.find(v=>v.id==='color')
+  for (const k of ['name','size','unit','sku','desc']) assert.equal(restored[k],p[k])
+  assert.equal(restored.options[0].name,p.options[0].name)
+})

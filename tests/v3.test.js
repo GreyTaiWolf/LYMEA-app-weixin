@@ -3,6 +3,7 @@
 const assert = require('node:assert/strict')
 const catalogPath = require.resolve('../miniprogram/data/catalog')
 const storePath = require.resolve('../miniprogram/data/store')
+const submitPath = require.resolve('../miniprogram/data/submit')
 const pagePath = require.resolve('../miniprogram/pages/store/index')
 const original = require(catalogPath)
 const clone = value => JSON.parse(JSON.stringify(value))
@@ -14,6 +15,7 @@ const event = (dataset, value) => ({currentTarget:{dataset}, detail:{value}, typ
 function launch(data, saved = {}, args = {}) {
   require.cache[catalogPath].exports = clone(data)
   delete require.cache[storePath]
+  delete require.cache[submitPath]
   delete require.cache[pagePath]
   const store = require(storePath)
   let config
@@ -161,6 +163,35 @@ function run() {
   changed.page.reorder()
   assert.equal(changed.page.data.cart.sum,5640)
 
+  // 同名同规格的无货号商品，不能取回另一款商品的待重试收货资料。
+  const twins=clone(original)
+  twins.products.push({...twins.products.find(p=>p.id==='oil'),id:'oil-second',it:'Altro olio',pic:2})
+  const pair=launch(twins)
+  const firstOil=sku(pair.store.itemFor.oil,0),secondOil=sku(pair.store.itemFor['oil-second'],0)
+  const selection=pair.page
+  selection.data.service=wx.localDemo={apiBase:'http://127.0.0.1:4188/lymea',merchant:'测试店',privacyContact:'测试'}
+  wx.isPreview=true
+  wx.request=opt=>opt.fail()
+  selection.updateCart([firstOil])
+  selection.checkout()
+  const firstText=selection.data.receipt.text
+  selection.editDelivery()
+  selection.data.delivery={customer:'测试门店',phone:'+39 000 000 0000',address:'Via Prova 0, Milano',contact:''}
+  selection.toggleConsent()
+  selection.submitList()
+  assert(selection.data.receipt.pending)
+  selection.close()
+  selection.close()
+  selection.updateCart([secondOil])
+  selection.checkout()
+  assert.deepEqual(selection.data.receipt.rows,[secondOil])
+  assert.notEqual(selection.data.receipt.text,firstText)
+  assert(selection.data.receipt.text.includes('oil-second'))
+  assert.equal(selection.data.history.length,2)
+  selection.editDelivery()
+  assert.equal(selection.data.delivery.customer,'')
+  assert.equal(selection.data.receipt.pending,undefined)
+
   // 不再保留任何内置商品编号或精选标记时，首页仍可打开自动推荐的在售商品。
   const custom=clone(data)
   custom.products.forEach((p,i)=>{p.id='custom-'+i; delete p.featured})
@@ -177,10 +208,10 @@ function run() {
 }
 
 const savedGlobals={Page:global.Page,wx:global.wx}
-const savedModules=[require.cache[storePath],require.cache[pagePath]]
+const savedModules=[require.cache[storePath],require.cache[pagePath],require.cache[submitPath]]
 try { run() } finally {
   require.cache[catalogPath].exports=original
-  for(const [i,path] of [storePath,pagePath].entries()) {
+  for(const [i,path] of [storePath,pagePath,submitPath].entries()) {
     if(savedModules[i])require.cache[path]=savedModules[i]
     else delete require.cache[path]
   }
